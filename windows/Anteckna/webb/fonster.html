@@ -1,0 +1,124 @@
+<!doctype html><html lang="sv"><head><meta charset="utf-8"><title>Anteckna</title>
+<link rel="stylesheet" href="app.css"></head>
+<body><div class="f2" id="rot">
+ <nav class="m-lista" id="lista"></nav>
+ <main class="f2-huvud" id="huvud"></main>
+</div>
+<script src="gemensam.js"></script>
+<script>
+// Fönstret efteråt: tidigare samtal till vänster, talarnas tidslinje överst och
+// sammanfattning under, utskriften som flik. Programmet skickar samtal.json och anteckningar.json som de ligger.
+const $ = id => document.getElementById(id);
+const S = { lista: [], samtal: null, flik: 'sammanfattning', gorNu: false, begart: {} };
+
+const DAGAR = ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'];
+const MAN = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
+const kl = d => `${String(d.getHours()).padStart(2, '0')}.${String(d.getMinutes()).padStart(2, '0')}`;
+const stor = s => s[0].toUpperCase() + s.slice(1);
+function nar(iso) { const d = new Date(iso); return `${stor(DAGAR[d.getDay()])} ${d.getDate()} ${MAN[d.getMonth()]}, ${kl(d)}`; }
+function narKort(iso) {
+  const d = new Date(iso), i = new Date(); i.setHours(0, 0, 0, 0);
+  const dagar = Math.round((i - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5);
+  if (dagar === 0) return `I dag ${kl(d)}`;
+  if (dagar === 1) return `I går ${kl(d)}`;
+  if (dagar < 7) return `${stor(DAGAR[d.getDay()].slice(0, 3))} ${kl(d)}`;
+  return `${d.getDate()} ${MAN[d.getMonth()].slice(0, 3)} ${kl(d)}`;
+}
+function langd(s) { s = Math.round(s || 0); return s < 60 ? `${s} s` : `${Math.round(s / 60)} min`; }
+const titel = s => s.anteckningar?.titel || s.titel;
+
+// Talarna: utskriften ur anteckningarna om efterbearbetningen delat upp mikrofonen, annars kanalerna.
+function yttranden(s) { return s.anteckningar?.yttranden?.length ? s.anteckningar.yttranden : (s.yttranden || []); }
+function talare(s) {
+  const namn = {};
+  for (const t of s.talare || []) namn[t.id] = t.namn;
+  Object.assign(namn, s.anteckningar?.talare || {});
+  const ordning = [];
+  for (const y of yttranden(s)) { const k = y.talare || y.kanal; if (!ordning.includes(k)) ordning.push(k); }
+  ordning.sort((a, b) => (b === 'mik') - (a === 'mik'));
+  return ordning.map((k, i) => ({ id: k, namn: namn[k] || k, plats: Math.min(i, 3) }));
+}
+
+function lista() {
+  $('lista').innerHTML = '<div class="m-rubrik">Samtal</div>' + S.lista.map(s =>
+    `<button class="m-rad${S.samtal?.id === s.id ? ' pa' : ''}" data-id="${e(s.id)}"><b>${s.pagar ? '<span class="prick"></span>' : ''}${e(titel(s))}</b>` +
+    `<span>${e(narKort(s.start))} · ${s.pagar ? 'pågår' : langd(s.langd_s)}</span></button>`).join('');
+  for (const b of $('lista').querySelectorAll('.m-rad')) b.onclick = () => { S.flik = 'sammanfattning'; skicka({ typ: 'valj', id: b.dataset.id }); };
+}
+
+function tidslinje(s, tal) {
+  const L = Math.max(s.langd_s || 0, ...yttranden(s).map(y => y.slut || 0), 1);
+  const pct = v => (100 * v / L).toFixed(2);
+  const per = {}; let alla = 0;
+  for (const y of yttranden(s)) { const k = y.talare || y.kanal; const d = Math.max(0, y.slut - y.start); per[k] = (per[k] || 0) + d; alla += d; }
+  const rader = tal.map(t => `<div class="tl-rad">${avatar(t.namn, t.plats)}<b>${e(t.namn.split(' ')[0])}</b><span class="tl-spar p${t.plats}">` +
+    yttranden(s).filter(y => (y.talare || y.kanal) === t.id).map(y => `<i style="left:${pct(y.start)}%;width:${pct(Math.max(0, y.slut - y.start))}%"></i>`).join('') +
+    `</span><em>${alla ? Math.round(100 * (per[t.id] || 0) / alla) : 0} %</em></div>`).join('');
+  const skala = L < 120 ? [0, L / 2, L].map(v => mmss(v).replace(/^0/, '')) : ['0', `${Math.round(L / 120)} min`, `${Math.round(L / 60)} min`];
+  const beslut = s.anteckningar?.beslut || [];
+  const pinnar = beslut.map((b, i) => typeof b === 'object' && b.tid != null ? `<i style="left:${pct(b.tid)}%">${i + 1}</i>` : '').join('');
+  return `<div class="tl">${rader}<div class="tl-axel"><span></span><span class="tl-skala">${skala.map(v => `<span>${e(v)}</span>`).join('')}</span><span></span></div>` +
+    (pinnar ? `<div class="tl-pinnar"><span></span><span class="tl-skala">${pinnar}</span><span></span></div>` : '') + '</div>';
+}
+
+function sammanfattning(s, tal) {
+  const a = s.anteckningar;
+  if (!a) {
+    if (s.pagar) return `<div class="vantar"><div><h4>Samtalet pågår</h4><p>Utskriften växer under Utskrift. Anteckningarna kommer när du har stoppat.</p></div></div>`;
+    if (s.arbetar || S.begart[s.id]) return `<div class="vantar"><span class="snurr"></span><div><h4>Anteckna skriver anteckningarna</h4><p>Den lokala modellen läser utskriften och skriver översikten, vem som gör vad, besluten och datumen. Det tar några minuter, och de kommer här när de är klara.</p></div></div>`;
+    if (S.gorNu) return `<div class="vantar"><div><h4>Inga anteckningar än</h4><p>Den lokala modellen skriver översikten, vem som gör vad, besluten och datumen. Utskriften finns redan.</p>` +
+      '<button class="knapp" id="gornu">Gör dem nu</button></div></div>';
+    return `<div class="vantar"><div><h4>Utskriften är klar</h4><p>Den finns under Utskrift. Översikten, vem som gör vad, besluten och datumen skrivs av en lokal språkmodell, som du ställer in i config.json (se README).</p></div></div>`;
+  }
+  const plats = n => (tal.find(t => t.namn === n || t.namn.split(' ')[0] === n) || { plats: 1 }).plats;
+  const gora = (a.gora || []).map(g => `<div class="g2"><span class="box"></span><span class="g2-t">${e(g.text)}</span>${g.datum ? `<span class="chip">${e(g.datum)}</span>` : ''}${g.vem ? avatar(g.vem, plats(g.vem)) : ''}</div>`).join('');
+  const beslut = (a.beslut || []).map((b, i) => `<li><span class="nr">${i + 1}</span>${e(typeof b === 'object' ? b.text : b)}</li>`).join('');
+  const datum = (a.datum || []).map(d => `<li><b>${e(d.datum)}</b> ${e(d.text)}</li>`).join('');
+  return (a.oversikt ? `<h5>Översikt</h5><p class="oversikt">${e(a.oversikt)}</p>` : '') +
+    (gora ? `<h5>Vem gör vad</h5>${gora}` : '') +
+    (beslut ? `<h5>Beslut</h5><ol class="r-beslut">${beslut}</ol>` : '') +
+    (datum ? `<h5>Datum</h5><ul class="datum">${datum}</ul>` : '');
+}
+
+function utskrift(s, tal) {
+  const beslutTid = (s.anteckningar?.beslut || []).filter(b => typeof b === 'object' && b.tid != null).map(b => b.tid);
+  const ys = yttranden(s);
+  if (!ys.length) return '<div class="vantar"><div><h4>Inget sades</h4><p>Anteckna hörde inget tal i mikrofonen eller i datorns ljud under samtalet.</p></div></div>';
+  return '<div class="utskrift">' + ys.map(y => {
+    const t = tal.find(t => t.id === (y.talare || y.kanal)) || { namn: '?', plats: 1 };
+    const b = beslutTid.some(x => x >= y.start - 0.5 && x <= y.slut + 0.5);
+    return `<div class="u5${b ? ' u5-beslut' : ''}"><span class="u5-vem">${avatar(t.namn, t.plats)}${mmss(y.start)}</span><p>${e(y.text)}</p></div>`;
+  }).join('') + '</div>';
+}
+
+function huvud() {
+  const s = S.samtal;
+  if (!s) {
+    $('huvud').innerHTML = `<div class="tomt"><div>${ruta(96, 'mork')}<h2>Inga samtal än</h2><p>Tryck Ctrl Alt A när ett samtal börjar. Panelen till höger visar vad som sägs, och samtalet hamnar här när du stoppar.</p><span class="genvag">${kbd}</span></div></div>`;
+    return;
+  }
+  const tal = talare(s);
+  const kalla = s.kalla === 'Mikrofonen' ? IKON.mik : IKON.hogt;
+  $('huvud').innerHTML = `<div class="f2-inre"><h4 class="titel">${e(titel(s))}</h4>` +
+    `<div class="meta"><span>${IKON.kal}${e(nar(s.start))}</span><span>${s.pagar ? 'Pågår' : langd(s.langd_s)}</span>` +
+    (tal.length ? `<span>${tal.slice(0, 3).map(t => avatar(t.namn, t.plats)).join('')} ${tal.length} talare</span>` : '') +
+    `<span>${kalla}${e(s.kalla)}</span></div>` +
+    (tal.length ? tidslinje(s, tal) : '') +
+    `<div class="flikar"><button data-flik="sammanfattning" class="${S.flik === 'sammanfattning' ? 'pa' : ''}">Sammanfattning</button>` +
+    `<button data-flik="utskrift" class="${S.flik === 'utskrift' ? 'pa' : ''}">Utskrift</button></div>` +
+    (S.flik === 'utskrift' ? utskrift(s, tal) : sammanfattning(s, tal)) + '</div>';
+  for (const b of $('huvud').querySelectorAll('[data-flik]')) b.onclick = () => { S.flik = b.dataset.flik; huvud(); };
+  const g = $('gornu'); if (g) g.onclick = () => { S.begart[s.id] = true; skicka({ typ: 'gor-nu', id: s.id }); huvud(); };
+}
+
+lyssna(m => {
+  if (m.typ === 'lista') { S.lista = m.lista || []; S.gorNu = !!m.gorNu; lista(); }
+  else if (m.typ === 'samtal') {
+    if (m.samtal?.id !== S.samtal?.id) $('huvud').scrollTop = 0;
+    if (m.samtal?.anteckningar) delete S.begart[m.samtal.id];
+    S.samtal = m.samtal; lista(); huvud();
+  } else if (m.typ === 'flik') { S.flik = m.flik; huvud(); }
+});
+huvud();
+skicka({ typ: 'klar' });
+</script></body></html>

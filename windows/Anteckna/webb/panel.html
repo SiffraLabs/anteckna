@@ -1,0 +1,81 @@
+<!doctype html><html lang="sv"><head><meta charset="utf-8"><title>Anteckna</title>
+<link rel="stylesheet" href="app.css"></head>
+<body><div class="panel" id="panel">
+ <div class="p-topp" id="topp"></div>
+ <div class="p-chips" id="chips"></div>
+ <div class="p-utskrift" id="utskrift"></div>
+ <div class="p-fot"><span class="staplar" id="staplar"></span><span class="p-genvag"></span><button class="p-stopp" id="stopp"></button></div>
+</div>
+<script src="gemensam.js"></script>
+<script>
+// Panelen till höger under samtalet. Programmet skickar start, takt (tid och nivåer varje
+// 120 ms), gissning (texten medan någon pratar) och rad (det någon sa, färdigt).
+const $ = id => document.getElementById(id);
+const S = { namn: 'Du', tid: 0, talare: 0, kalla: 'Mikrofonen', motor: false, rader: [], gissning: {}, stoppar: false, fel: null, mikFel: false, ljudFel: false };
+const STAPLAR = 9;
+$('staplar').innerHTML = '<i></i>'.repeat(STAPLAR);
+document.querySelector('.p-genvag').innerHTML = kbd;
+$('stopp').onclick = () => { if (!S.stoppar) skicka({ typ: 'stoppa' }); };
+$('topp').onmousedown = ev => { if (ev.button === 0) skicka({ typ: 'dra' }); };
+
+function plats(kanal) { return kanal === 'mik' ? 0 : 1; }
+function namn(kanal) { return kanal === 'mik' ? S.namn : 'Andra'; }
+
+function topp() {
+  $('topp').innerHTML = `${ruta(22)}<b>${S.stoppar ? 'Sparar' : 'Antecknar'}</b><span class="p-tid">${mmss(S.tid)}</span>`;
+}
+function chips() {
+  const av = S.talare >= 2 ? avatar(S.namn, 0) + avatar('Andra', 1) : avatar(S.namn, 0);
+  const n = S.talare === 0 ? 'Ingen talar än' : S.talare === 1 ? '1 talare' : `${S.talare} talare`;
+  const ikon = S.kalla === 'Mikrofonen' ? IKON.mik : IKON.hogt;
+  $('chips').innerHTML = `<span>${av} ${n}</span><span class="utan">${ikon} ${e(S.kalla)}</span>`;
+}
+function stopp() {
+  $('stopp').disabled = S.stoppar;
+  $('stopp').innerHTML = S.stoppar ? 'Sparar' : `${IKON.stopp}Stoppa`;
+}
+function utskrift() {
+  const rader = S.rader.slice(-14).map(r => ({ ...r, klar: true }));
+  for (const [kanal, text] of Object.entries(S.gissning)) if (text) rader.push({ kanal, start: S.tid, text, klar: false });
+  if (!rader.length) {
+    let t = 'Lyssnar. Det som sägs skrivs här, med vem som sa det.';
+    if (S.fel) t = S.fel;
+    else if (!S.motor) t = 'Talmotorn startar. Inget av det som sägs tappas, det kommer här om en stund.';
+    if (S.mikFel) t += ' Mikrofonen gick inte att öppna.';
+    $('utskrift').innerHTML = `<p class="p-tom">${e(t)}</p>`;
+    return;
+  }
+  $('utskrift').innerHTML = rader.map((r, i) =>
+    `<div class="p-rad${i === rader.length - 1 ? ' ny' : ''}${r.klar ? '' : ' gissar'}"><b>${e(namn(r.kanal))}</b><span>${mmss(r.start)}</span><p>${e(r.text)}</p></div>`).join('');
+}
+function staplar(niva) {
+  const i = $('staplar').children;
+  for (let k = 0; k < STAPLAR; k++) {
+    const v = Math.max(0, niva - Math.abs(k - (STAPLAR - 1) / 2) * 0.06) * (0.75 + 0.25 * Math.sin(Date.now() / 90 + k * 1.7));
+    i[k].style.height = `${3 + Math.round(v * 15)}px`;
+  }
+}
+lyssna(m => {
+  if (m.typ === 'start') {
+    S.namn = m.namn || 'Du'; S.fel = m.motor; S.mikFel = !m.mik; S.ljudFel = !m.ljud;
+    topp(); chips(); stopp(); utskrift();
+  } else if (m.typ === 'takt') {
+    const sek = Math.floor(m.tid) !== Math.floor(S.tid);
+    const byt = m.talare !== S.talare || m.kalla !== S.kalla || m.motor !== S.motor;
+    S.tid = m.tid; S.talare = m.talare; S.kalla = m.kalla;
+    if (m.motor !== S.motor) { S.motor = m.motor; utskrift(); }
+    if (sek) topp();
+    if (byt) chips();
+    staplar(Math.max(m.mik, m.ljud));
+  } else if (m.typ === 'gissning') {
+    S.gissning[m.kanal] = m.text; utskrift();
+  } else if (m.typ === 'rad') {
+    S.gissning[m.Kanal] = ''; S.rader.push({ kanal: m.Kanal, start: m.Start, text: m.Text });
+    S.rader.sort((a, b) => a.start - b.start); utskrift();
+  } else if (m.typ === 'stoppar') {
+    S.stoppar = true; topp(); stopp(); staplar(0);
+  }
+});
+topp(); chips(); stopp(); utskrift();
+skicka({ typ: 'klar' });
+</script></body></html>

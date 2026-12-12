@@ -1,0 +1,19 @@
+# Byggmodulerna i .github/workflows är fästa på en commit-SHA, och programmets paket är låsta i packages.lock.json.
+# Dependabot ser varje vecka om något av dem har en ny version (också säkerhetsrättelser) och öppnar då en pull request.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      byggmoduler:
+        patterns: ["*"]
+  - package-ecosystem: nuget
+    directory: /windows/Anteckna
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
