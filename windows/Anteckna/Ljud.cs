@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using NAudio.CoreAudioApi;
@@ -53,7 +54,7 @@ namespace Anteckna
         public string? Fel { get; private set; }
         public string Enhet { get; private set; } = "";
 
-        public Kanal(string namn, string mapp, Stopwatch klocka, Motorn.Klient klient, string? provfil = null)
+        public Kanal(string namn, string mapp, Stopwatch klocka, Motorn.Klient klient, string? provfil = null, string mikId = "")
         {
             Namn = namn; this.klocka = klocka; this.klient = klient;
             for (int i = 0; i < ForRamar; i++) forRoll[i] = new short[Ram];
@@ -76,7 +77,7 @@ namespace Anteckna
                 }
                 else
                 {
-                    var d = en.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Communications);
+                    var d = Mikrofoner.Valj(en, mikId);
                     Enhet = d.FriendlyName;
                     kalla = new WasapiCapture(d, true, 50);
                 }
@@ -256,6 +257,52 @@ namespace Anteckna
             if (!slut) Stoppa();
             lock (las) wav.Dispose();
             (kalla as IDisposable)?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Mikrofonerna. Väljs själv (standard, inget att ställa in): den Windows använder för samtal, som Teams och Meet
+    /// också tar, annars den som är standard. Den man valt i menyn används om den finns kvar; annars väljs den själv.
+    /// </summary>
+    internal static class Mikrofoner
+    {
+        public static List<(string Id, string Namn)> Alla()
+        {
+            var l = new List<(string, string)>();
+            try
+            {
+                using var en = new MMDeviceEnumerator();
+                foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)) l.Add((d.ID, d.FriendlyName));
+            }
+            catch (Exception e) { Logg.Skriv("Mikrofonerna: " + e.Message); }
+            return l;
+        }
+
+        /// <summary>Namnet på den som väljs själv just nu, eller null om ingen finns.</summary>
+        public static string? Sjalv()
+        {
+            try { using var en = new MMDeviceEnumerator(); return Valj(en, "").FriendlyName; }
+            catch (Exception) { return null; }
+        }
+
+        public static MMDevice Valj(MMDeviceEnumerator en, string id)
+        {
+            if (id.Length > 0)
+            {
+                try
+                {
+                    var d = en.GetDevice(id);
+                    if (d.State == DeviceState.Active) return d;
+                }
+                catch (Exception) { }
+                Logg.Skriv("Den valda mikrofonen finns inte, väljs själv");
+            }
+            foreach (var roll in new[] { Role.Communications, Role.Console, Role.Multimedia })
+            {
+                try { return en.GetDefaultAudioEndpoint(DataFlow.Capture, roll); }
+                catch (Exception) { }
+            }
+            throw new InvalidOperationException("Ingen mikrofon hittades");
         }
     }
 }

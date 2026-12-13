@@ -1,0 +1,123 @@
+<!doctype html><html lang="sv"><head><meta charset="utf-8"><title>Anteckna – inställningar</title>
+<link rel="stylesheet" href="app.css"></head>
+<body class="i-kropp">
+<div class="i-rot">
+ <nav class="i-meny" id="meny">
+  <div class="i-marke"><span class="i-an">An</span><div><b>Anteckna</b><span class="i-status"><i id="prick"></i><span id="status">Redo</span></span></div></div>
+  <span class="i-markering" id="markering"></span>
+  <button data-sida="allmant"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Allmänt</button>
+  <button data-sida="mikrofon"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>Mikrofon</button>
+  <button data-sida="om"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/></svg>Om Anteckna</button>
+  <span class="i-version"><i></i><span id="version"></span></span>
+ </nav>
+ <main class="i-sida" id="sida"></main>
+ <button class="i-stang" id="stang" aria-label="Stäng"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+</div>
+<script src="gemensam.js"></script>
+<script>
+// Inställningarna, som Dikteras: sidomenyn till vänster med märket överst och sidan till höger. Markeringen glider
+// till det valda, och en ny sida glider upp 10 px rad för rad. Programmet skickar läget; sidan skickar det man ändrar.
+const $ = id => document.getElementById(id);
+const S = { sida: 'allmant', lage: null, niva: 0 };
+const SIDOR = ['allmant', 'mikrofon', 'om'];
+
+function vippa(id, pa) {
+  return `<button class="i-vippa${pa ? ' pa' : ''}" data-g="${id}" role="switch" aria-checked="${pa}"><span>${pa ? 'På' : 'Av'}</span><i><b></b></i></button>`;
+}
+const rad = (i, inre) => `<div class="i-rad" style="--i:${i}">${inre}</div>`;
+
+function allmant(l) {
+  return rad(0, '<h1>Allmänt</h1>') + rad(1, `<div class="i-grupp">` +
+    `<div class="i-post"><div><b>Ditt namn</b><span>Står vid det du säger.</span></div>` +
+    `<input class="i-falt" id="namn" value="${e(l.namn)}" maxlength="60" aria-label="Ditt namn"></div>` +
+    `<div class="i-post"><div><b>Starta med Windows</b><span>Anteckna ligger vid klockan när du loggar in.</span></div>${vippa('autostart', l.autostart)}</div>` +
+    `<div class="i-post"><div><b>Talmotorn</b><span>${l.motor ? 'Dikteras, i datorn' : 'Anteckna använder Dikteras talmotor. Installera Diktera först.'}</span></div>` +
+    (l.motor ? '' : '<button class="i-knapp" data-g="diktera">Hämta Diktera</button>') + `</div></div>`);
+}
+
+function mikrofon(l) {
+  const lista = [{ id: '', namn: 'Väljs själv', under: l.sjalv }, ...l.mikar];
+  const vald = l.mikar.some(m => m.id === l.mik) ? l.mik : '';
+  return rad(0, '<h1>Mikrofon</h1><p class="i-under">Säg något: stapeln rör sig när mikrofonen hör dig.</p>') +
+    rad(1, `<div class="i-grupp i-mikar">` + lista.slice(0, 6).map(m =>
+      `<button class="i-mik${m.id === vald ? ' pa' : ''}" data-mik="${e(m.id)}" role="radio" aria-checked="${m.id === vald}"><i class="i-radio"></i>` +
+      `<span class="i-miknamn">${e(m.namn)}${m.under ? `<em>${e(m.under)}</em>` : ''}</span>` +
+      (m.id === vald ? `<span class="i-niva" id="niva">${'<i></i>'.repeat(12)}</span>` : '') + `</button>`).join('') + '</div>') +
+    (l.antecknar ? rad(2, '<p class="i-under">Mikrofonen provas inte medan Anteckna antecknar.</p>') : '');
+}
+
+function om(l) {
+  let ny = '';
+  if (l.ny) {
+    const upp = l.uppdaterar;
+    ny = rad(1, `<div class="i-ny"><div><b>Anteckna ${e(l.ny)} finns</b>` + (upp == null ? (l.nytt ? `<span>${e(l.nytt)}</span>` : '')
+        : `<span>${upp >= 1 ? 'Byter, Anteckna startar om' : `Hämtar ${Math.round(upp * 100)} %`}</span>`) + `</div>` +
+      (upp == null ? '<button class="i-knapp fylld" data-g="uppdatera">Uppdatera</button>'
+                   : `<span class="i-spar"><i style="width:${Math.max(3, upp * 100)}%"></i></span>`) + `</div>`);
+  }
+  return rad(0, '<h1>Om Anteckna</h1>') + ny + rad(2, `<div class="i-grupp">` +
+    `<div class="i-post"><div><b>Version ${e(l.version)}</b><button class="i-lank" data-g="github">Källkoden på GitHub</button></div>` +
+    `<button class="i-knapp" data-g="sok">Sök efter ny version</button></div>` +
+    `<div class="i-post"><div><b>Loggen</b><span>Bara tider och antal, aldrig vad som sades.</span></div><button class="i-knapp" data-g="logg">Visa logg</button></div>` +
+    `<div class="i-post"><div><b>Avsluta Anteckna</b><span>Ikonen vid klockan försvinner.</span></div><button class="i-knapp" data-g="avsluta">Avsluta</button></div>` +
+    `</div>`);
+}
+
+function rita(ny) {
+  const l = S.lage;
+  if (!l) return;
+  const i = SIDOR.indexOf(S.sida);
+  $('markering').style.transform = `translateY(${i * 36}px)`;
+  for (const b of document.querySelectorAll('[data-sida]')) { b.classList.toggle('pa', b.dataset.sida === S.sida); b.setAttribute('aria-current', b.dataset.sida === S.sida); }
+  $('version').textContent = 'Version ' + l.version;
+  $('status').textContent = l.antecknar ? 'Antecknar' : l.motor ? 'Redo' : 'Diktera saknas';
+  $('prick').className = l.antecknar ? 'antecknar' : l.motor ? '' : 'saknas';
+  const fokus = document.activeElement?.id === 'namn';
+  if (fokus && !ny) return;
+  const sida = $('sida');
+  sida.classList.toggle('ny', !!ny);
+  sida.innerHTML = S.sida === 'allmant' ? allmant(l) : S.sida === 'mikrofon' ? mikrofon(l) : om(l);
+  for (const b of sida.querySelectorAll('[data-g]')) b.onclick = () => {
+    const g = b.dataset.g;
+    if (g === 'autostart') skicka({ typ: 'autostart', pa: !l.autostart });
+    else skicka({ typ: g });
+  };
+  for (const b of sida.querySelectorAll('[data-mik]')) b.onclick = () => skicka({ typ: 'mik', id: b.dataset.mik });
+  const n = $('namn');
+  if (n) {
+    const spara = () => { if (n.value.trim() && n.value.trim() !== l.namn) skicka({ typ: 'namn', namn: n.value.trim() }); };
+    n.onkeydown = ev => { if (ev.key === 'Enter') { spara(); n.blur(); } else if (ev.key === 'Escape') { n.value = l.namn; n.blur(); } };
+    n.onblur = spara;
+  }
+  niva();
+}
+
+function niva() {
+  const m = $('niva');
+  if (!m) return;
+  const tanda = Math.round(S.niva * 12);
+  m.querySelectorAll('i').forEach((x, i) => x.classList.toggle('pa', i < tanda));
+}
+
+function bytSida(sida) {
+  if (sida === S.sida) return;
+  S.sida = sida;
+  skicka({ typ: 'prova-mik', pa: sida === 'mikrofon' });
+  rita(true);
+}
+
+for (const b of document.querySelectorAll('[data-sida]')) b.onclick = () => bytSida(b.dataset.sida);
+$('stang').onclick = () => skicka({ typ: 'stang' });
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.activeElement?.tagName !== 'INPUT') skicka({ typ: 'stang' }); });
+// Fönstret flyttas genom att man tar tag i en tom yta
+addEventListener('mousedown', ev => {
+  if (ev.button === 0 && !ev.target.closest('button,input,a')) { ev.preventDefault(); skicka({ typ: 'dra' }); }
+});
+
+lyssna(m => {
+  if (m.typ === 'lage') { const forsta = !S.lage; S.lage = m; rita(forsta); }
+  else if (m.typ === 'niva') { S.niva = m.v; niva(); }
+  else if (m.typ === 'sida') bytSida(m.sida);
+});
+skicka({ typ: 'klar' });
+</script></body></html>

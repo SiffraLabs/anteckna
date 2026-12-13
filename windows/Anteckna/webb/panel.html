@@ -7,11 +7,15 @@
  <div class="p-fot"><span class="staplar" id="staplar"></span><span class="p-genvag"></span><button class="p-stopp" id="stopp"></button></div>
 </div>
 <script src="gemensam.js"></script>
+<script src="utskrift.js"></script>
 <script>
 // Panelen till höger under samtalet. Programmet skickar start, takt (tid och nivåer varje
-// 120 ms), gissning (texten medan någon pratar) och rad (det någon sa, färdigt).
+// 120 ms), gissning (det talmotorn bekräftat och gissar medan någon pratar) och rad (det någon sa, färdigt).
+// Utskriften ritas av utskrift.js: rader skapas en gång och skrivs till, så att inget flimrar.
 const $ = id => document.getElementById(id);
-const S = { namn: 'Du', tid: 0, talare: 0, kalla: 'Mikrofonen', motor: false, rader: [], gissning: {}, stoppar: false, fel: null, mikFel: false, ljudFel: false };
+const S = { namn: 'Du', tid: 0, talare: 0, kalla: 'Mikrofonen', motor: false, stoppar: false, fel: null, mikFel: false, ljudFel: false };
+const LAGE = Object.assign({ prel: 'dampad', max: 2, rull: 'glid' }, Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+const U = new Utskrift.Lista($('utskrift'), LAGE, { namn: k => namn(k), mmss, e });
 const STAPLAR = 9;
 $('staplar').innerHTML = '<i></i>'.repeat(STAPLAR);
 document.querySelector('.p-genvag').innerHTML = kbd;
@@ -35,18 +39,12 @@ function stopp() {
   $('stopp').innerHTML = S.stoppar ? 'Sparar' : `${IKON.stopp}Stoppa`;
 }
 function utskrift() {
-  const rader = S.rader.slice(-14).map(r => ({ ...r, klar: true }));
-  for (const [kanal, text] of Object.entries(S.gissning)) if (text) rader.push({ kanal, start: S.tid, text, klar: false });
-  if (!rader.length) {
-    let t = 'Lyssnar. Det som sägs skrivs här, med vem som sa det.';
-    if (S.fel) t = S.fel;
-    else if (!S.motor) t = 'Talmotorn startar. Inget av det som sägs tappas, det kommer här om en stund.';
-    if (S.mikFel) t += ' Mikrofonen gick inte att öppna.';
-    $('utskrift').innerHTML = `<p class="p-tom">${e(t)}</p>`;
-    return;
-  }
-  $('utskrift').innerHTML = rader.map((r, i) =>
-    `<div class="p-rad${i === rader.length - 1 ? ' ny' : ''}${r.klar ? '' : ' gissar'}"><b>${e(namn(r.kanal))}</b><span>${mmss(r.start)}</span><p>${e(r.text)}</p></div>`).join('');
+  if (!U.tom()) return;
+  let t = 'Lyssnar. Det som sägs skrivs här, med vem som sa det.';
+  if (S.fel) t = S.fel;
+  else if (!S.motor) t = 'Talmotorn startar. Inget av det som sägs tappas, det kommer här om en stund.';
+  if (S.mikFel) t += ' Mikrofonen gick inte att öppna.';
+  $('utskrift').innerHTML = `<p class="p-tom">${e(t)}</p>`;
 }
 function staplar(niva) {
   const i = $('staplar').children;
@@ -68,10 +66,9 @@ lyssna(m => {
     if (byt) chips();
     staplar(Math.max(m.mik, m.ljud));
   } else if (m.typ === 'gissning') {
-    S.gissning[m.kanal] = m.text; utskrift();
+    U.gissning(m);
   } else if (m.typ === 'rad') {
-    S.gissning[m.Kanal] = ''; S.rader.push({ kanal: m.Kanal, start: m.Start, text: m.Text });
-    S.rader.sort((a, b) => a.start - b.start); utskrift();
+    U.klar(m);
   } else if (m.typ === 'stoppar') {
     S.stoppar = true; topp(); stopp(); staplar(0);
   }

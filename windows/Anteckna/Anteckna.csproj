@@ -10,12 +10,21 @@
     <Product>Anteckna</Product>
     <Company>SiffraLabs</Company>
     <Description>Lokal mötesantecknare på svenska för Windows. Allt stannar i datorn.</Description>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <ApplicationIcon>Resurser\anteckna.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Ett enda program, som Diktera: allt (också sidorna och talaruppdelningens motor) ligger i Anteckna.exe, och
+         Windows Forms språkfiler följer inte med (programmet är på svenska). -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>sv</SatelliteResourceLanguages>
+    <DebugType>embedded</DebugType>
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
     <!-- Paketen låses i packages.lock.json; bygget i GitHub stannar om låsfilen och projektet inte stämmer -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
@@ -23,9 +32,10 @@
   <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="webb\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="webb\**\*" LogicalName="webb/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="Resurser\*.ico" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

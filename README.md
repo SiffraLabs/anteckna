@@ -13,116 +13,84 @@
 ## Vad är Anteckna?
 
 Anteckna ligger vid klockan i Windows. Tryck **Ctrl+Alt+A** när ett samtal börjar, så skriver Anteckna ut vad som sägs
-medan samtalet pågår. Mikrofonen (du) och datorns ljud (de andra i samtalet) spelas in var för sig, så att talarna hålls
-isär. När du stoppar får du ett fönster med utskriften, talarnas tidslinje och, om du har en språkmodell i datorn,
-anteckningar: översikt, vem gör vad, beslut och datum.
+medan samtalet pågår. När du stoppar får du ett fönster med utskriften och talarnas tidslinje. Knappen **Kopiera
+samtalet** lägger hela samtalet som text i urklipp, med tider och vem som sa vad, så att du kan klistra in det där du
+vill, till exempel i den språkmodell du själv använder för att få en sammanfattning.
 
 <p>
-<img src="docs/bilder/fonster.png" width="620" alt="Fönstret efter ett påhittat samtal: översikt, vem gör vad, beslut och datum">
+<img src="docs/bilder/fonster.png" width="620" alt="Fönstret efter ett påhittat samtal mellan två personer: tidslinjen och utskriften">
 <img src="docs/bilder/panel.png" width="200" alt="Panelen under samtalet: tiden, talarna och utskriften medan den växer">
 </p>
 
 - **Talet blir text i datorn** med [Dikteras](https://github.com/SiffraLabs/diktera) talmodell för svenska
   ([KlangAI/pianissimo-sv-onnx](https://huggingface.co/KlangAI/pianissimo-sv-onnx)) i processorn. Anteckna startar en
   egen kopia av Dikteras talmotor på en ledig port, så att Diktera och Anteckna inte stör varandra.
-- **Anteckningarna skrivs av en språkmodell i datorn**, med [llama.cpp](https://github.com/ggml-org/llama.cpp).
-- **Inget skickas någonstans.** Ljudet, utskriften och anteckningarna sparas i `%LOCALAPPDATA%\Anteckna\samtal`,
-  utanför Dokument, så att de inte heller synkas till OneDrive.
-- **Startar aldrig av sig själv.** Bara när du trycker Ctrl+Alt+A eller väljer det vid ikonen.
+- **Talarna hålls isär.** Mikrofonen (du) och datorns ljud (de andra i ett samtal på datorn) spelas in var för sig. Sitter
+  ni vid samma mikrofon, till exempel en högtalartelefon, väljer du hur många ni var, så delar Anteckna rösterna med
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) i datorn.
+- **Inget skickas någonstans.** Ljudet och utskriften sparas i `%LOCALAPPDATA%\Anteckna\samtal`, utanför Dokument, så att
+  de inte heller synkas till OneDrive.
+- **Spelar aldrig in av sig själv.** Bara när du trycker Ctrl+Alt+A eller väljer det vid ikonen.
 
-**Status:** Anteckna 0.1 är en tidig version. Den är provad med påhittade samtal, uppspelade i stället för mikrofonen
-och datorns ljud (`--prov`, se nedan), inte med ett riktigt samtal än.
+**Status:** Anteckna 0.2 är en tidig version. Den är provad med påhittade samtal, uppspelade i stället för mikrofonen
+och datorns ljud (`--prov`, se nedan).
 
 ---
 
 ## Installation
 
 1. Installera [Diktera](https://github.com/SiffraLabs/diktera/releases/latest) först. Anteckna använder dess talmotor.
-2. Ladda ner **`Anteckna-x.y.z-Windows-x64.zip`** under [Releases](https://github.com/SiffraLabs/anteckna/releases),
-   packa upp den var du vill och starta `Anteckna.exe`. Ikonen **An** dyker upp vid klockan.
-   Kontrollsumman står i `SHA256SUMS.txt` bredvid zip-filen.
+2. Ladda ner **`Anteckna-x.y.z-Windows-x64.exe`** under [Releases](https://github.com/SiffraLabs/anteckna/releases),
+   lägg den var du vill och starta den. Ikonen **An** dyker upp vid klockan. Det är hela programmet: en fil, utan
+   installation. Kontrollsumman står i `SHA256SUMS.txt` i samma release.
    > Anteckna är inte signerad med ett köpt certifikat, så Windows SmartScreen kan visa *Windows skyddade din dator*.
    > Klicka på **Mer info → Kör ändå**.
+
+Anteckna ser själv efter en ny version på GitHub, 20 sekunder efter start och sedan var fjärde timme. Finns en, visas en
+ruta nere till höger. **Uppdatera** hämtar den nya filen, kontrollerar den mot kontrollsumman som GitHub räknat fram,
+byter ut programfilen och startar om. Samtalen och inställningarna ligger kvar. Under ett samtal väntar rutan tills
+samtalet är slut.
 
 ### Användning
 
 - **Ctrl+Alt+A** startar och stoppar. Under samtalet syns en mörk panel till höger med tiden, talarna och utskriften.
   Den ligger ovanpå allt men tar inte fokus från samtalet.
-- Efteråt öppnas fönstret: tidigare samtal till vänster, talarnas tidslinje överst, sammanfattningen under och
-  utskriften som en egen flik.
-- Klicka på ikonen vid klockan för att öppna fönstret igen.
+- Efteråt öppnas fönstret: tidigare samtal till vänster, talarnas tidslinje överst och utskriften under.
+- **Personer i samtalet:** välj hur många ni var (1–5), så delar Anteckna rösterna. Första gången hämtas två öppna
+  modeller (cirka 46 MB, se nedan). Klicka på ett namn för att byta det, till exempel från *Andra* till den du pratade med.
+- **Kopiera samtalet** lägger titeln, datumet, talarna och varje yttrande med tid och namn i urklipp.
+- **Byt namn och radera** ett samtal under **⋯** bredvid det, eller högerklicka på det i listan. Ett raderat samtal hamnar
+  i Papperskorgen.
+- **Högerklicka på ikonen** vid klockan för menyn: starta och stoppa, samtalen, mikrofonen, inställningarna och ny
+  version. Vänsterklick öppnar fönstret.
 
 ### Inställningar
 
-`%APPDATA%\Anteckna\config.json` skrivs första gången Anteckna startar:
+Mikrofonen väljs själv: den som Windows använder för samtal. Vill du använda en annan väljer du den i menyn vid ikonen
+eller under **Inställningar → Mikrofon**, där du också ser att den hör dig. Under **Allmänt** skriver du ditt namn, det
+som står vid mikrofonen, och väljer om Anteckna ska starta med Windows.
 
-| | |
-|---|---|
-| `namn` | Ditt namn, det som står vid mikrofonen |
-| `motor` | Dikteras talmotor (standard: `%LOCALAPPDATA%\Programs\Diktera\server\diktera-server.exe`) |
-| `port` | 0 = en ledig port väljs varje gång |
-| `tradar` | Processortrådar för talmotorn (standard 4) |
-| `anteckningar` | Kommandot bakom knappen **Gör dem nu**, se nedan. Tomt: knappen syns inte |
+Inställningarna sparas i `%APPDATA%\Anteckna\config.json`. Loggen `%LOCALAPPDATA%\Anteckna\anteckna.log` innehåller bara
+tider och antal, aldrig vad som sades.
 
-Loggen `%LOCALAPPDATA%\Anteckna\anteckna.log` innehåller bara tider och antal, aldrig vad som sades.
+### Talaruppdelningen
 
----
-
-## Anteckningarna med en språkmodell i datorn
-
-`anteckningar/efter.py` läser utskriften och skriver `anteckningar.json` bredvid samtalet, som fönstret visar. Det
-använder bara Pythons standardbibliotek och pratar med en **llama.cpp-server** på den egna datorn (eller en annan server
-med OpenAI:s gränssnitt för chat completions och stöd för JSON-schema).
-
-1. Hämta [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) och en instruktionsmodell som skriver bra svenska i
-   GGUF-format. Vi har provat med **Qwen4-35B-A3B** (UD-IQ4_XS). Den kräver ett stort arbetsminne; en mindre modell går
-   fortare men skriver sämre anteckningar.
-2. Starta servern:
-
-   ```powershell
-   llama-server -m modellen.gguf -c 16384 --jinja --host 127.0.0.1 --port 8080
-   ```
-
-3. Kör anteckningarna (Python 3.11 eller senare):
-
-   ```powershell
-   python anteckningar\efter.py alla       # alla stoppade samtal som saknar anteckningar
-   python anteckningar\efter.py status     # hur många samtal som har anteckningar
-   ```
-
-   En annan adress än `http://127.0.0.1:8080` anges med miljövariabeln `ANTECKNA_MODELL`.
-
-4. Vill du ha knappen **Gör dem nu** i fönstret: sätt `anteckningar` i `config.json` till kommandot, till exempel
-   `"python C:\\anteckna\\anteckningar\\efter.py"`. Samtalets mapp läggs till sist.
-
-### Talaruppdelningen (valfri)
-
-Hörs två röster i samma kanal, till exempel när du och den andra båda hörs i mikrofonen i en högtalartelefon, delar
-`anteckningar/talare.py` kanalen med [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) i processorn innan modellen
-läser. I mikrofonen är den starkaste rösten du; de andra heter Andra, Andra 2 och så vidare tills modellen hört deras namn.
-
-```powershell
-python -m venv .venv
-.venv\Scripts\python -m pip install --require-hashes -r requirements.txt
-.venv\Scripts\python anteckningar\hamta_modeller.py
-```
-
-`hamta_modeller.py` hämtar två öppna modeller (cirka 46 MB) från sherpa-onnx släpp på GitHub, pyannote segmentation 3.0
-(MIT) och 3D-Speaker ERes2Net (Apache 2.0), och kontrollerar dem mot sina SHA-256. Kör sedan `efter.py` med samma Python.
-Utan sherpa-onnx gäller kanalerna: mikrofonen är du och datorns ljud de andra.
+När du väljer hur många ni var hämtar Anteckna två öppna modeller till `%LOCALAPPDATA%\Anteckna\modeller` och
+kontrollerar dem mot sina SHA-256: pyannote segmentation 3.0 (MIT) och 3D-Speaker ERes2Net (Apache 2.0), i de versioner
+som [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ger ut. Sedan sker allt i datorn. Hörs de andra i datorns ljud
+är mikrofonen du och datorns ljud delas på de andra. Sitter ni vid samma mikrofon är den starkaste rösten du och de
+andra heter Andra, Andra 2 och så vidare tills du ger dem namn.
 
 ---
 
 ## Bygga och prova
 
 ```powershell
-dotnet build windows\Anteckna\Anteckna.csproj -c Release   # .NET SDK i versionen i global.json
-pip install --require-hashes --no-deps -r requirements-dev.txt
-pytest
+dotnet publish windows\Anteckna\Anteckna.csproj -c Release -r win-x64 -o dist   # .NET SDK i versionen i global.json
 ```
 
-Paketen är låsta: NuGet-paketen i `windows/Anteckna/packages.lock.json` (och måste vara signerade enligt `nuget.config`),
-Python-paketen med hashar i `requirements.txt` och `requirements-dev.txt`, och GitHubs byggmoduler på en commit.
+Bygget blir en enda fil, `dist\Anteckna.exe`. Paketen är låsta i `windows/Anteckna/packages.lock.json` och måste vara
+signerade enligt `nuget.config`, och GitHubs byggmoduler är låsta på en commit.
 
 Provläget spelar två WAV-filer i realtid i stället för mikrofonen och datorns ljud, i en egen datamapp, och sparar bilder
 av panelen och fönstret:
@@ -131,7 +99,11 @@ av panelen och fönstret:
 $env:ANTECKNA_SAMTAL = "C:\prov\samtal"; $env:ANTECKNA_BILD = "C:\prov\bilder"
 Anteckna.exe --prov mik.wav ljud.wav
 Anteckna.exe --visa <samtalets id>
+Anteckna.exe --bilder C:\prov\bilder   # menyn, rutan om ny version och inställningarna
 ```
+
+Med `ANTECKNA_SAMTAL` hamnar också inställningarna, loggen och modellerna i provmappen, så att provet kan köras bredvid
+en Anteckna som redan är igång.
 
 ---
 
@@ -139,9 +111,10 @@ Anteckna.exe --visa <samtalets id>
 
 **Anteckna** is a free, MIT-licensed meeting note taker for Windows, in Swedish, that keeps everything on your own
 computer. Press Ctrl+Alt+A when a call starts: the microphone and the computer's audio are transcribed separately and live
-with Diktera's local Swedish speech model. Afterwards a local language model (llama.cpp) writes an overview, action items,
-decisions and dates. Optional speaker diarization with sherpa-onnx separates two voices in the same channel. Early
-version, tested with simulated calls.
+with Diktera's local Swedish speech model. Afterwards you can tell Anteckna how many people took part, and it separates
+the voices locally with sherpa-onnx. One button copies the whole conversation as text, ready to paste into the language
+model of your choice. Anteckna is a single executable that updates itself from GitHub releases, checking the SHA-256
+digest before replacing itself. Early version, tested with simulated calls.
 
 Built and maintained by **[SiffraLabs](https://siffralabs.se)**.
 

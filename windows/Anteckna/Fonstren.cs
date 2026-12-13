@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Text.Json;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace Anteckna
@@ -24,15 +25,19 @@ namespace Anteckna
             float k = DeviceDpi / 96f;
             int b = (int)(320 * k), h = Math.Min((int)(600 * k), yta.Height - (int)(48 * k));
             Bounds = new Rectangle(yta.Right - b - (int)(16 * k), yta.Top + (yta.Height - h) / 2, b, h);
+            matas = Matning.Mapp != null;
             Meddelande += m =>
             {
                 switch (m.GetProperty("typ").GetString())
                 {
+                    case "mat": Matning.Skriv("panel-mat.jsonl", m); break;
                     case "stoppa": Stoppa?.Invoke(); break;
                     case "dra": Dra(); break;
                 }
             };
         }
+
+        protected override void Laddad() { if (Matning.Film != null) BeginInvoke(async () => { await Task.Delay(300); await Matning.Filma(this); }); }
 
         protected override bool ShowWithoutActivation => true;
 
@@ -50,14 +55,12 @@ namespace Anteckna
     }
 
     /// <summary>
-    /// Fönstret efteråt: tidigare samtal till vänster, talarnas tidslinje överst och sammanfattningen
-    /// under, med utskriften som flik. Sidan får samtalens filer som de ligger och ritar dem.
+    /// Fönstret med samtalen: tidigare samtal till vänster, talarnas tidslinje överst och utskriften under, med knappen
+    /// som kopierar hela samtalet. Sidan får samtalens filer som de ligger och ritar dem; det den vill göra (välja, kopiera,
+    /// byta namn, radera, säga hur många som talade) kommer som meddelanden till Varden.
     /// </summary>
     internal sealed class Fonstret : Webbfonster
     {
-        public event Action<string>? Valj;
-        public event Action<string>? GorNu;
-
         public Fonstret() : base("fonster.html", Color.White)
         {
             Text = "Anteckna";
@@ -69,15 +72,6 @@ namespace Anteckna
                 ClientSize = new Size((int)(bredd * k), Math.Min((int)(1000 * k), yta.Height - 60));
             MinimumSize = new Size((int)(360 * k), (int)(480 * k));
             StartPosition = FormStartPosition.CenterScreen;
-            Meddelande += m =>
-            {
-                string id = m.TryGetProperty("id", out var i) ? i.GetString() ?? "" : "";
-                switch (m.GetProperty("typ").GetString())
-                {
-                    case "valj": Valj?.Invoke(id); break;
-                    case "gor-nu": GorNu?.Invoke(id); break;
-                }
-            };
         }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Hornen(false); }
@@ -87,6 +81,62 @@ namespace Anteckna
         {
             if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
             base.OnFormClosing(e);
+        }
+    }
+
+    /// <summary>
+    /// Inställningarna i ett eget fönster, som Dikteras: sidomenyn till vänster med märket överst, sidan till höger,
+    /// 680 × 460 utan titelrad men med Windows skugga och rundade hörn. Man flyttar det genom att ta tag i en tom yta.
+    /// </summary>
+    internal sealed class Installningsfonster : Webbfonster
+    {
+        const int WM_NCCALCSIZE = 0x0083;
+
+        public Installningsfonster() : base("installningar.html", Color.White)
+        {
+            Text = "Anteckna – inställningar";
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.Manual;
+            var skarm = Screen.FromPoint(Cursor.Position);
+            float s = Skarmar.Skala(skarm);
+            var yta = skarm.WorkingArea;
+            int w = (int)Math.Round(680 * s), h = (int)Math.Round(460 * s);
+            Bounds = new Rectangle(yta.Left + (yta.Width - w) / 2, yta.Top + (yta.Height - h) / 2, w, h);
+            Meddelande += m =>
+            {
+                switch (m.GetProperty("typ").GetString())
+                {
+                    case "dra": Dra(); break;
+                    case "stang": Close(); break;
+                }
+            };
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Hornen(false);
+            var m = new MARGINS { b = 1 };
+            try { DwmExtendFrameIntoClientArea(Handle, ref m); } catch (Exception) { }
+        }
+
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        struct MARGINS { public int l, r, t, b; }
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
+
+        protected override void WndProc(ref Message m)
+        {
+            // Hela fönstret blir sidans yta: ingen titelrad, men Windows skugga och rundade hörn finns kvar
+            if (m.Msg == WM_NCCALCSIZE && m.WParam != IntPtr.Zero) { m.Result = IntPtr.Zero; return; }
+            base.WndProc(ref m);
+        }
+
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            base.OnDpiChanged(e);
+            float s = DeviceDpi / 96f;
+            Bounds = new Rectangle(e.SuggestedRectangle.Location, new Size((int)Math.Round(680 * s), (int)Math.Round(460 * s)));
         }
     }
 }

@@ -23,8 +23,8 @@ namespace Anteckna
         public bool Redo { get; private set; }
         int port;
 
-        /// <summary>En ledig port som ingen annan lyssnar på. En fast port kan krocka med Dikteras egen motor (som Diktera
-        /// själv kör), och då skulle Anteckna skicka sitt ljud till Dikteras motor.</summary>
+        /// <summary>En ledig port som ingen annan lyssnar på. En fast port kan krocka med Dikteras egen motor (som
+        /// Diktera själv kör), och då skulle Anteckna skicka sitt ljud till Dikteras motor.</summary>
         static int LedigPort()
         {
             var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -41,12 +41,14 @@ namespace Anteckna
         public void Starta()
         {
             if (process is { HasExited: false }) return;
-            string exe = inst.Motor;
+            // Provläget kan köra en annan talmotor än den installerade (till exempel Dikteras nästa version), med ANTECKNA_MOTOR och ANTECKNA_MOTOR_ARGS. Utan variablerna används Dikteras installation.
+            string exe = Environment.GetEnvironmentVariable("ANTECKNA_MOTOR") is { Length: > 0 } m ? m : inst.Motor;
+            string fore = Environment.GetEnvironmentVariable("ANTECKNA_MOTOR_ARGS") is { Length: > 0 } a ? a + " " : "";
             if (!File.Exists(exe)) { Fel = "Hittar inte Dikteras talmotor. Installera Diktera först."; Logg.Skriv(Fel + " " + exe); return; }
             try
             {
                 port = inst.Port > 0 ? inst.Port : LedigPort();
-                process = Process.Start(new ProcessStartInfo(exe, $"--port {port} --threads {inst.Tradar}")
+                process = Process.Start(new ProcessStartInfo(exe, $"{fore}--port {port} --threads {inst.Tradar}")
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -83,7 +85,9 @@ namespace Anteckna
             readonly Task arbete;
 
             public event Action<Yttrande>? Klar;
-            public event Action<string, string>? Gissning;   // kanal, text
+            /// <summary>Medan någon pratar: yttrandet med det talmotorn bekräftat (Text) och dess senaste gissning på det
+            /// som följer, eller null när talmotorn just bekräftat fler ord (panelen visar dem olika).</summary>
+            public event Action<Yttrande, string?>? Gissning;
 
             public Klient(Motorn motorn, int port, string kanal)
             {
@@ -98,7 +102,12 @@ namespace Anteckna
             }
 
             public void Ljud(byte[] pcm) => ko.Writer.TryWrite(pcm);
-            public void Sluta() => ko.Writer.TryWrite("{\"type\":\"stop\"}");
+            public void Sluta()
+            {
+                // Mätningen: när stoppet lämnade Anteckna, så att motorns sista svar kan mätas mot det.
+                Matning.Skriv("motor.jsonl", new { t = Matning.Ms, kanal, typ = "stopp", text = "" });
+                ko.Writer.TryWrite("{\"type\":\"stop\"}");
+            }
 
             /// <summary>Väntar tills motorn svarat på allt som skickats, högst en stund.</summary>
             public bool VantaKlar(TimeSpan max)
@@ -168,14 +177,15 @@ namespace Anteckna
                 string text = d.RootElement.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
                 Yttrande? y;
                 lock (las) oppna.TryPeek(out y);
+                Matning.Skriv("motor.jsonl", new { t = Matning.Ms, kanal, typ, text });
                 switch (typ)
                 {
                     case "ready": motorn.ArRedo(); break;
                     case "commit":
-                        if (y != null) { y.Text = Snygga(y.Text + " " + text); Gissning?.Invoke(kanal, y.Text); }
+                        if (y != null) { y.Text = Snygga(y.Text + " " + text); Gissning?.Invoke(y, null); }
                         break;
                     case "partial":
-                        if (y != null) Gissning?.Invoke(kanal, Snygga(y.Text + " " + text));
+                        if (y != null) Gissning?.Invoke(y, Snygga(text));
                         break;
                     case "done":
                         lock (las) if (oppna.Count > 0) oppna.Dequeue();

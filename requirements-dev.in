@@ -1,2 +1,0 @@
-# Proven i GitHub. Låst med hashar i requirements-dev.txt: uv pip compile requirements-dev.in --generate-hashes --universal -o requirements-dev.txt
-pytest
