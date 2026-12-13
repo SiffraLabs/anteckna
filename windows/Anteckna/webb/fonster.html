@@ -1,18 +1,19 @@
 <!doctype html><html lang="sv"><head><meta charset="utf-8"><title>Anteckna</title>
-<link rel="stylesheet" href="app.css"></head>
+<link rel="stylesheet" href="toast.css"><link rel="stylesheet" href="app.css"></head>
 <body><div class="f2" id="rot">
  <nav class="m-lista" id="lista"></nav>
  <main class="f2-huvud" id="huvud"></main>
 </div>
 <div class="meny-pop" id="pop" hidden></div>
-<div class="besked" id="besked" hidden></div>
 <script src="gemensam.js"></script>
+<script src="toast.js"></script>
 <script>
 // Fönstret med samtalen: tidigare samtal till vänster, talarnas tidslinje överst och utskriften under. Kopiera samtalet
 // lägger hela samtalet i urklipp, så att det kan klistras in i en egen språkmodell. Hur många som talade sägs här, och
 // då skiljs talarna åt i ljudet. Programmet skickar samtal.json som det ligger.
 const $ = id => document.getElementById(id);
-const S = { lista: [], samtal: null, delning: null, kopierat: null, andrar: null };
+const S = { lista: [], samtal: null, delning: null, kopierat: null, andrar: null, raderas: null, visat: null };
+const lugn = matchMedia('(prefers-reduced-motion: reduce)');
 
 const DAGAR = ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'];
 const MAN = ['januari', 'februari', 'mars', 'april', 'maj', 'juni', 'juli', 'augusti', 'september', 'oktober', 'november', 'december'];
@@ -43,16 +44,19 @@ function talare(s) {
 const personer = s => s.personer || Math.max(1, new Set(yttranden(s).map(vem)).size);
 
 function lista() {
+  if (S.raderas && !S.raderas.skickat) return;   // en rad är på väg bort: listan ritas när programmet har raderat
   $('lista').innerHTML = '<div class="m-rubrik">Samtal</div>' + S.lista.map(s => {
     const andras = S.andrar === s.id && innerWidth > 860;
     return `<div class="m-rad${S.samtal?.id === s.id ? ' pa' : ''}" data-id="${e(s.id)}">` +
       (andras ? `<input class="m-namn" id="namnfalt" value="${e(s.titel)}" maxlength="120" aria-label="Samtalets namn">`
               : `<button class="m-val" data-id="${e(s.id)}"><b>${s.pagar ? '<span class="prick"></span>' : ''}${e(s.titel)}</b>` +
                 `<span>${e(narKort(s.start))} · ${s.pagar ? 'pågår' : langd(s.langd_s)}</span></button>`) +
-      (s.pagar || andras ? '' : `<button class="m-mer" data-mer="${e(s.id)}" aria-label="Mer för ${e(s.titel)}">${IKON.mer}</button>`) + '</div>';
+      (s.pagar || andras ? '' : `<span class="m-atg"><button class="m-sop" data-sop="${e(s.id)}" aria-label="Radera ${e(s.titel)}" title="Radera">${IKON.sop}</button>` +
+        `<button class="m-mer" data-mer="${e(s.id)}" aria-label="Mer för ${e(s.titel)}">${IKON.mer}</button></span>`) + '</div>';
   }).join('');
   for (const b of $('lista').querySelectorAll('.m-val')) b.onclick = () => skicka({ typ: 'valj', id: b.dataset.id });
   for (const b of $('lista').querySelectorAll('.m-mer')) b.onclick = ev => { ev.stopPropagation(); meny(b, b.dataset.mer); };
+  for (const b of $('lista').querySelectorAll('.m-sop')) b.onclick = ev => { ev.stopPropagation(); meny(b, b.dataset.sop, true); };
   for (const r of $('lista').querySelectorAll('.m-rad')) r.oncontextmenu = ev => {
     ev.preventDefault();
     const s = S.lista.find(x => x.id === r.dataset.id);
@@ -77,32 +81,59 @@ function namnfalt(falt) {
   f.onblur = () => spara(true);
 }
 
-// Menyn för ett samtal: Byt namn och Radera, och frågan innan något raderas.
+// Menyn för ett samtal: Byt namn och Radera, och frågan innan något raderas. Rutan avtäcks från knappen den hör till
+// och stängs med samma rörelse speglad.
+let popUt;
 function meny(knapp, id, fraga = false) {
   const p = $('pop'), r = knapp.getBoundingClientRect();
+  clearTimeout(popUt); p.classList.remove('ut');
   p.innerHTML = fraga
-    ? `<div class="pop-fraga"><b>Radera samtalet?</b><span>Ljudet och utskriften flyttas till Papperskorgen.</span>` +
+    ? `<div class="pop-fraga"><i class="pop-sop">${IKON.sop}</i><b>Radera samtalet?</b><span>Ljudet och utskriften flyttas till Papperskorgen.</span>` +
       `<div class="pop-knappar"><button class="knapp liten rod" data-g="ja">Radera</button><button class="knapp liten ljus" data-g="nej">Avbryt</button></div></div>`
     : `<button data-g="namn">${IKON.penna}Byt namn</button><button data-g="radera">${IKON.sop}Radera</button>`;
   p.hidden = false;
   const b = p.offsetWidth, h = p.offsetHeight;
   p.style.left = Math.max(8, Math.min(innerWidth - b - 8, r.right - b)) + 'px';
-  p.style.top = (r.bottom + 6 + h > innerHeight - 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+  const upp = r.bottom + 6 + h > innerHeight - 8;
+  p.style.top = (upp ? r.top - h - 6 : r.bottom + 6) + 'px';
+  p.classList.toggle('upp', upp);
+  p.style.animation = 'none'; void p.offsetWidth; p.style.animation = '';
   p.onclick = ev => {
     const g = ev.target.closest('[data-g]')?.dataset.g;
     if (!g) return;
     ev.stopPropagation();
     if (g === 'namn') { stang(); S.andrar = id; lista(); huvud(); }
     else if (g === 'radera') meny(knapp, id, true);
-    else if (g === 'ja') { stang(); skicka({ typ: 'radera', id }); }
+    else if (g === 'ja') { stang(); radera(id); }
     else stang();
   };
   const f = p.querySelector('[data-g]'); f && f.focus();
 }
-const stang = () => { $('pop').hidden = true; };
+function stang(direkt = false) {
+  const p = $('pop');
+  if (p.hidden || p.classList.contains('ut')) return;
+  if (direkt === true || lugn.matches) { p.hidden = true; return; }
+  p.classList.add('ut');
+  popUt = setTimeout(() => { p.hidden = true; p.classList.remove('ut'); }, 180);
+}
 addEventListener('mousedown', ev => { if (!$('pop').hidden && !$('pop').contains(ev.target)) stang(); });
 addEventListener('keydown', ev => { if (ev.key === 'Escape') stang(); });
-addEventListener('resize', stang);
+addEventListener('resize', () => stang(true));
+
+// Radera: raden blir röd, glider åt sidan och fälls ihop, och samtalet till höger tonar bort. Först när raden är borta
+// får programmet radera, så att listan som kommer tillbaka inte ritas om mitt i rörelsen.
+function radera(id) {
+  const rad = [...$('lista').querySelectorAll('.m-rad')].find(r => r.dataset.id === id);
+  if (S.samtal?.id === id) $('huvud').querySelector('.f2-inre')?.classList.add('gar');
+  const gor = () => { S.raderas = { id, skickat: true }; skicka({ typ: 'radera', id }); };
+  S.raderas = { id, skickat: false };
+  if (!rad || lugn.matches) { gor(); return; }
+  rad.style.overflow = 'hidden';
+  rad.style.height = rad.offsetHeight + 'px';
+  rad.classList.add('gar');
+  requestAnimationFrame(() => requestAnimationFrame(() => { rad.style.height = '0px'; }));
+  setTimeout(gor, 480);
+}
 
 function tidslinje(s, tal) {
   const L = Math.max(s.langd_s || 0, ...yttranden(s).map(y => y.slut || 0), 1);
@@ -141,6 +172,7 @@ function utskrift(s, tal) {
 function huvud() {
   const s = S.samtal;
   if (!s) {
+    S.visat = null;
     $('huvud').innerHTML = `<div class="tomt"><div>${ruta(96, 'mork')}<h2>Inga samtal än</h2><p>Tryck Ctrl Alt A när ett samtal börjar. Panelen till höger visar vad som sägs, och samtalet hamnar här när du stoppar.</p><span class="genvag">${kbd}</span></div></div>`;
     return;
   }
@@ -148,11 +180,13 @@ function huvud() {
   const kalla = s.kalla === 'Mikrofonen' ? IKON.mik : IKON.hogt;
   const kopierat = S.kopierat === s.id;
   const andras = S.andrar === s.id && innerWidth <= 860;
-  $('huvud').innerHTML = `<div class="f2-inre"><div class="huvudrad">` +
+  const nytt = S.visat !== s.id; S.visat = s.id;
+  $('huvud').innerHTML = `<div class="f2-inre${nytt && !s.pagar ? ' in' : ''}"><div class="huvudrad">` +
     (andras ? `<input class="titel-falt" id="titelfalt" value="${e(s.titel)}" maxlength="120" aria-label="Samtalets namn">`
             : `<h4 class="titel">${e(s.titel)}</h4>`) +
     `<div class="atgarder">` +
-    `<button class="knapp${kopierat ? ' klar' : ''}" id="kopiera"${s.pagar || !yttranden(s).length ? ' disabled' : ''}>${kopierat ? IKON.bock + 'Kopierat' : IKON.kopiera + 'Kopiera samtalet'}</button>` +
+    `<button class="knapp kop${kopierat ? ' klar' : ''}" id="kopiera"${s.pagar || !yttranden(s).length ? ' disabled' : ''}>` +
+    `<span class="kop-ikon">${IKON.kopiera}${IKON.bock}</span><span class="kop-text"><span>Kopiera samtalet</span><span aria-hidden="true">Kopierat</span></span></button>` +
     (s.pagar ? '' : `<button class="ikonknapp" id="mer" aria-label="Mer">${IKON.mer}</button>`) + `</div></div>` +
     `<div class="meta"><span>${IKON.kal}${e(nar(s.start))}</span><span>${s.pagar ? 'Pågår' : langd(s.langd_s)}</span>` +
     `<span>${kalla}${e(s.kalla)}</span></div>` +
@@ -181,18 +215,20 @@ function huvud() {
   namnfalt('titelfalt');
 }
 
-let beskedTid;
-function besked(text) {
-  const b = $('besked');
-  b.textContent = text; b.hidden = false;
-  clearTimeout(beskedTid); beskedTid = setTimeout(() => { b.hidden = true; }, 6000);
-}
-$('besked').onclick = () => { $('besked').hidden = true; };
 
 const skriver = () => document.activeElement?.tagName === 'INPUT';
 let kopTid;
 lyssna(m => {
-  if (m.typ === 'lista') { S.lista = m.lista || []; if (!skriver()) lista(); }
+  if (m.typ === 'lista') {
+    S.lista = m.lista || [];
+    if (S.raderas?.skickat) {
+      const kvar = S.lista.some(x => x.id === S.raderas.id);
+      S.raderas = null;
+      if (kvar) { Toast.visa('Samtalet gick inte att radera. Försök igen.', { typ: 'fel' }); $('huvud').querySelector('.f2-inre')?.classList.remove('gar'); }
+      else Toast.visa('Ljudet och utskriften ligger i Papperskorgen.', { rubrik: 'Samtalet är raderat' });
+    }
+    if (!skriver()) lista();
+  }
   else if (m.typ === 'samtal') {
     if (m.samtal?.id !== S.samtal?.id) { $('huvud').scrollTop = 0; S.kopierat = null; }
     S.samtal = m.samtal; S.delning = m.delning || null;
@@ -204,9 +240,11 @@ lyssna(m => {
     const d = document.querySelector('.tl-delar span:last-child');
     if (d) d.textContent = `${m.text} ${Math.round(100 * m.p)} %`; else if (!skriver()) huvud();
   } else if (m.typ === 'kopierat') {
-    S.kopierat = m.id; huvud();
-    clearTimeout(kopTid); kopTid = setTimeout(() => { S.kopierat = null; huvud(); }, 2000);
-  } else if (m.typ === 'fel') besked(m.text);
+    S.kopierat = m.id;
+    $('kopiera')?.classList.add('klar');
+    Toast.visa('Titeln, talarna och allt som sades ligger i urklipp.', { rubrik: 'Samtalet är kopierat' });
+    clearTimeout(kopTid); kopTid = setTimeout(() => { S.kopierat = null; $('kopiera')?.classList.remove('klar'); }, 2400);
+  } else if (m.typ === 'fel') Toast.visa(m.text, { typ: 'fel' });
   else if (m.typ === 'prov-meny') { const b = $('mer'); if (b) meny(b, S.samtal.id, !!m.fraga); }
 });
 huvud();

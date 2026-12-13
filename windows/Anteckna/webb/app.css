@@ -4,6 +4,9 @@
 @font-face{font-family:Vietnam;font-weight:600;src:url(typsnitt/BeVietnamPro-600.ttf)}
 @font-face{font-family:Vietnam;font-weight:700;src:url(typsnitt/BeVietnamPro-700.ttf)}
 :root{--marin:#061a46;--dampad:rgba(6,26,70,.64);--svag:rgba(6,26,70,.46);--linje:rgba(6,26,70,.12);--yta:#f6f7fa;--rod:#e5484d;
+ --kurva-expo:cubic-bezier(.19,1,.22,1);--kurva-standard:cubic-bezier(.4,0,.2,1);
+ --toast-text:var(--marin);--toast-svag:var(--dampad);--toast-kant:var(--linje);--toast-skugga:0 10px 28px rgba(6,26,70,.18);
+ --toast-radie:12px;--toast-bredd:340px;--toast-ok:var(--marin);--toast-info:var(--a700);--toast-fel:var(--rod);
  --a50:#eef9fe;--a100:#d1efff;--a200:#b0e1fb;--a300:#7ad0f9;--a600:#2883a9;--a700:#0c6688;
  font-family:Vietnam,'Segoe UI',sans-serif;color:var(--marin);-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 *{box-sizing:border-box}
@@ -74,20 +77,34 @@ kbd:first-child{margin-left:0}
 .f2{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%;background:#fff}
 .m-lista{padding:14px 10px;background:#f7f8fb;box-shadow:inset -1px 0 0 var(--linje);overflow-y:auto}
 .m-rubrik{padding:4px 10px 8px;font-size:12px;font-weight:600;color:var(--svag)}
-.m-rad{position:relative;display:flex;align-items:center;border-radius:8px;transition:background-color .15s}
-.m-rad:hover{background:#eef1f6}
-.m-val{display:block;flex:1;min-width:0;text-align:left;padding:9px 34px 9px 10px}
+.m-rad{--rad:#f7f8fb;position:relative;display:flex;align-items:center;border-radius:8px;transition:background-color .15s}
+.m-rad:hover{--rad:#eef1f6;background:var(--rad)}
+.m-val{display:block;flex:1;min-width:0;text-align:left;padding:9px 10px}
 .m-val b{display:block;font-size:13px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m-val span{display:block;margin-top:2px;font-size:11.5px;color:var(--dampad)}
-.m-mer{position:absolute;right:4px;top:50%;display:grid;place-items:center;width:26px;height:26px;margin-top:-13px;border-radius:7px;color:var(--dampad);opacity:0;transition:opacity .15s,background-color .15s}
-.m-rad:hover .m-mer,.m-mer:focus-visible{opacity:1}
+/* Soptunnan och ⋯ kommer fram när pekaren är över raden, på en toning så att titeln går in under dem */
+.m-atg{position:absolute;right:4px;top:50%;display:flex;gap:2px;padding-left:16px;border-radius:0 7px 7px 0;
+ background:linear-gradient(90deg,transparent,var(--rad) 14px);opacity:0;transform:translate(4px,-50%);
+ transition:opacity .2s var(--kurva-standard),transform .4s var(--kurva-expo)}
+.m-rad:hover .m-atg,.m-atg:focus-within{opacity:1;transform:translate(0,-50%)}
+.m-mer,.m-sop{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;color:var(--dampad);transition:background-color .15s,color .15s}
 .m-mer:hover{background:rgba(6,26,70,.07);color:var(--marin)}
-.m-mer svg{width:16px;height:16px}
+.m-mer svg,.m-sop svg{width:16px;height:16px;overflow:visible}
+.m-mer:focus-visible,.m-sop:focus-visible{outline:2px solid var(--a600);outline-offset:-2px}
+.m-sop:hover,.m-sop:focus-visible{background:rgba(229,72,77,.12);color:var(--rod)}
+/* Locket lyfts på sitt högra gångjärn när pekaren är över soptunnan */
+.lock{transform-box:fill-box;transform-origin:100% 100%;transition:transform .4s var(--kurva-expo)}
+.m-sop:hover .lock,.m-sop:focus-visible .lock{transform:translateY(-1.5px) rotate(16deg)}
+/* Raden som raderas: blir röd, glider åt vänster och fälls ihop så att raderna under glider upp */
+.m-rad.gar{pointer-events:none;background:rgba(229,72,77,.14);opacity:0;transform:translateX(-14px);
+ transition:background-color .12s,opacity .24s var(--kurva-standard) .1s,transform .3s var(--kurva-expo) .1s,height .28s var(--kurva-standard) .2s}
 .m-namn{flex:1;min-width:0;margin:4px;height:38px;padding:0 9px;border:0;border-radius:7px;background:#fff;box-shadow:0 0 0 1.5px var(--marin);font:500 13px Vietnam,sans-serif;color:var(--marin);outline:0}
-.m-rad.pa{background:var(--a100)}
+.m-rad.pa{--rad:var(--a100);background:var(--rad)}
 .m-val .prick{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:var(--rod);vertical-align:1px}
 .f2-huvud{padding:28px 34px 40px;overflow-y:auto}
 .f2-inre{max-width:1040px}
+.f2-inre.in{animation:in .4s var(--kurva-expo)}
+.f2-inre.gar{opacity:0;transform:translateY(6px);transition:opacity .24s var(--kurva-standard),transform .24s var(--kurva-standard)}
 .huvudrad{display:flex;align-items:flex-start;gap:16px}
 .titel{flex:1;min-width:0;margin:0;font-size:26px;font-weight:600;letter-spacing:-.012em;line-height:1.25;user-select:text}
 .titel-falt{flex:1;min-width:0;height:40px;margin:-4px 0 0 -9px;padding:0 9px;border:0;border-radius:8px;box-shadow:0 0 0 1.5px var(--marin);font:600 22px Vietnam,sans-serif;color:var(--marin);outline:0}
@@ -140,6 +157,20 @@ kbd:first-child{margin-left:0}
 .knapp:focus-visible,.ikonknapp:focus-visible,.i-knapp:focus-visible,.seg button:focus-visible{outline:2px solid var(--a600);outline-offset:2px}
 .knapp:disabled{background:rgba(6,26,70,.16);color:#fff;cursor:default;transform:none}
 .knapp.klar{background:var(--a700)}
+/* Kopiera samtalet: ikonen byts mot en bock som ritas, och texten rullar upp till Kopierat. Knappen behåller sin bredd. */
+.knapp.kop{transition:transform .12s,background-color .3s var(--kurva-standard)}
+.kop-ikon{position:relative;width:15px;height:15px}
+.kop-ikon svg{position:absolute;inset:0;transition:opacity .2s var(--kurva-standard),transform .4s var(--kurva-expo)}
+.kop-ikon svg:last-child{opacity:0}
+.kop-ikon svg:last-child path{stroke-dasharray:14;stroke-dashoffset:14;transition:stroke-dashoffset .4s var(--kurva-expo) .08s}
+.kop.klar .kop-ikon svg:first-child{opacity:0;transform:translateY(-6px)}
+.kop.klar .kop-ikon svg:last-child{opacity:1}
+.kop.klar .kop-ikon svg:last-child path{stroke-dashoffset:0}
+.kop-text{display:grid;overflow:hidden;line-height:20px;text-align:left}
+.kop-text>span{grid-area:1/1;transition:transform .4s var(--kurva-expo),opacity .2s var(--kurva-standard)}
+.kop-text>span:last-child{opacity:0;transform:translateY(100%)}
+.kop.klar .kop-text>span:first-child{opacity:0;transform:translateY(-100%)}
+.kop.klar .kop-text>span:last-child{opacity:1;transform:none}
 .knapp.liten{height:30px;padding:0 13px;font-size:13px}
 .knapp.rod{background:var(--rod)}
 .knapp.rod:hover{background:#d13d42}
@@ -149,17 +180,31 @@ kbd:first-child{margin-left:0}
 @keyframes snurr{to{transform:rotate(360deg)}}
 .snurr.liten{width:14px;height:14px;border-width:2px}
 
-/* Menyn för ett samtal och beskedet nere till höger: vita kort, som Dikteras */
-.meny-pop{position:fixed;z-index:10;min-width:180px;padding:6px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--linje),0 10px 28px rgba(6,26,70,.18);animation:pop .2s cubic-bezier(.16,1,.3,1)}
+/* Menyn för ett samtal: ett vitt kort, som Dikteras. Det avtäcks från knappen (uppifrån, eller nerifrån när det ligger
+   ovanför) och stängs med samma rörelse speglad. Beskeden nere till höger är designsystemets toast. */
+.meny-pop{position:fixed;z-index:10;min-width:180px;padding:6px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--linje),0 10px 28px rgba(6,26,70,.18);animation:pop-in .4s var(--kurva-expo)}
+.meny-pop.upp{animation-name:pop-in-upp}
+.meny-pop.ut{animation:pop-ut .18s var(--kurva-standard) forwards;pointer-events:none}
+.meny-pop.upp.ut{animation-name:pop-ut-upp}
+@keyframes pop-in{from{opacity:0;transform:translateY(-6px);clip-path:inset(0 0 100% 0 round 12px)}to{clip-path:inset(-40px round 12px)}}
+@keyframes pop-in-upp{from{opacity:0;transform:translateY(6px);clip-path:inset(100% 0 0 0 round 12px)}to{clip-path:inset(-40px round 12px)}}
+@keyframes pop-ut{from{clip-path:inset(-40px round 12px)}to{opacity:0;transform:translateY(-6px);clip-path:inset(0 0 100% 0 round 12px)}}
+@keyframes pop-ut-upp{from{clip-path:inset(-40px round 12px)}to{opacity:0;transform:translateY(6px);clip-path:inset(100% 0 0 0 round 12px)}}
 .meny-pop>button{display:flex;align-items:center;gap:10px;width:100%;height:34px;padding:0 10px;border-radius:8px;font-size:13.5px;text-align:left;transition:background-color .12s}
 .meny-pop>button:hover,.meny-pop>button:focus-visible{background:var(--a100);outline:0}
 .meny-pop>button svg{width:16px;height:16px;color:rgba(6,26,70,.8)}
 .pop-fraga{width:250px;padding:8px 8px 6px}
 .pop-fraga b{display:block;font-size:14px;font-weight:600}
+.pop-sop{display:grid;place-items:center;width:34px;height:34px;margin-bottom:10px;border-radius:50%;background:rgba(229,72,77,.12);color:var(--rod)}
+.pop-sop svg{width:18px;height:18px;overflow:visible}
+.pop-fraga:has(.rod:hover,.rod:focus-visible) .lock{transform:translateY(-1.5px) rotate(16deg)}
+.pop-fraga>*{animation:in .4s var(--kurva-expo) both}
+.pop-fraga>b{animation-delay:.03s}.pop-fraga>span{animation-delay:.06s}.pop-fraga>div{animation-delay:.09s}
 .pop-fraga span{display:block;margin-top:3px;font-size:13px;line-height:1.45;color:var(--dampad)}
 .pop-knappar{display:flex;gap:6px;margin-top:12px}
 @keyframes pop{from{opacity:0;transform:translateY(-4px)}}
-.besked{position:fixed;right:16px;bottom:16px;z-index:11;max-width:340px;padding:13px 15px;border-radius:12px;background:#fff;box-shadow:0 0 0 1px var(--linje),0 10px 28px rgba(6,26,70,.2);font-size:13.5px;line-height:1.45;animation:pop .3s cubic-bezier(.16,1,.3,1);cursor:default}
+.toast{font-size:13.5px;line-height:19px;font-weight:400}
+.toast-text strong{font-weight:600}
 
 /* Inga samtal än */
 .tomt{height:100%;display:grid;place-items:center;text-align:center;padding:40px}
