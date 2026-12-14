@@ -16,6 +16,8 @@ namespace Anteckna
         [JsonPropertyName("start")] public double Start { get; set; }
         [JsonPropertyName("slut")] public double Slut { get; set; }
         [JsonPropertyName("text")] public string Text { get; set; } = "";
+        /// <summary>Det talmotorn hörde, före ordlistan (bara medan samtalet pågår).</summary>
+        [JsonIgnore] public string Hort { get; set; } = "";
         /// <summary>Vem som sa det, när talarna skilts åt (ett id ur samtalets talare); annars kanalen.</summary>
         [JsonPropertyName("talare"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? Talare { get; set; }
     }
@@ -148,6 +150,21 @@ namespace Anteckna
             t.Namn = namn.Length > 60 ? namn[..60] : namn;
             s.Spara();
             return true;
+        }
+
+        /// <summary>En rättad rad: yttrandet i kanalen som började vid start får den nya texten. Svarar med texten som
+        /// stod där, eller null om raden inte finns (eller samtalet pågår).</summary>
+        public static string? Ratta(string id, string kanal, double start, string text)
+        {
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+            if (text.Length == 0 || Oppna(id) is not { } s || s.Pagar) return null;
+            var y = s.Yttranden.FirstOrDefault(o => o.Kanal == kanal && Math.Abs(o.Start - start) < 0.01);
+            if (y == null) return null;
+            string fore = y.Text;
+            if (fore == text) return fore;
+            y.Text = text.Length > 20000 ? text[..20000] : text;
+            s.Spara();
+            return fore;
         }
 
         /// <summary>Samtalets mapp (ljudet och utskriften) flyttas till Papperskorgen, så att det går att

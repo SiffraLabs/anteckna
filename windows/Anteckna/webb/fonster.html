@@ -12,7 +12,7 @@
 // lägger hela samtalet i urklipp, så att det kan klistras in i en egen språkmodell. Hur många som talade sägs här, och
 // då skiljs talarna åt i ljudet. Programmet skickar samtal.json som det ligger.
 const $ = id => document.getElementById(id);
-const S = { lista: [], samtal: null, delning: null, kopierat: null, andrar: null, raderas: null, visat: null };
+const S = { lista: [], samtal: null, delning: null, kopierat: null, andrar: null, raderas: null, visat: null, rattar: null };
 const lugn = matchMedia('(prefers-reduced-motion: reduce)');
 
 const DAGAR = ['söndag', 'måndag', 'tisdag', 'onsdag', 'torsdag', 'fredag', 'lördag'];
@@ -163,9 +163,12 @@ function utskrift(s, tal) {
   if (!ys.length) return s.pagar
     ? '<div class="vantar"><div><h4>Samtalet pågår</h4><p>Det som sägs hamnar här när du har stoppat.</p></div></div>'
     : '<div class="vantar"><div><h4>Inget sades</h4><p>Anteckna hörde inget tal i mikrofonen eller i datorns ljud under samtalet.</p></div></div>';
-  return '<div class="utskrift">' + ys.map(y => {
+  // En rad rättas genom att klicka i texten; orden som byts lär sig ordlistan, så att de blir rätt i nästa samtal
+  return '<div class="utskrift">' + ys.map((y, i) => {
     const t = tal.find(t => t.id === vem(y)) || { namn: '?', plats: 1 };
-    return `<div class="u5"><span class="u5-vem">${avatar(t.namn, t.plats)}${mmss(y.start)}</span><p>${e(y.text)}</p></div>`;
+    const text = S.rattar === i ? `<textarea class="u5-falt" id="radfalt" rows="1" aria-label="Rätta raden">${e(y.text)}</textarea>`
+      : s.pagar ? `<p>${e(y.text)}</p>` : `<p class="u5-text" data-rad="${i}" tabindex="0" title="Klicka för att rätta">${e(y.text)}</p>`;
+    return `<div class="u5"><span class="u5-vem">${avatar(t.namn, t.plats)}${mmss(y.start)}</span>${text}</div>`;
   }).join('') + '</div>';
 }
 
@@ -213,10 +216,42 @@ function huvud() {
     tf.onblur = () => spara(true);
   }
   namnfalt('titelfalt');
+  for (const p of $('huvud').querySelectorAll('[data-rad]')) {
+    const borja = () => { if (getSelection().toString()) return; S.rattar = +p.dataset.rad; huvud(); };
+    p.onclick = borja;
+    p.onkeydown = ev => { if (ev.key === 'Enter') { ev.preventDefault(); borja(); } };
+  }
+  radfalt(s);
+}
+
+/** Fältet där en rad rättas: Enter eller klick utanför sparar, Esc ångrar. Fältet växer med texten. */
+function radfalt(s) {
+  const f = $('radfalt');
+  if (!f) return;
+  const hojd = () => { f.style.height = 'auto'; f.style.height = f.scrollHeight + 'px'; };
+  hojd(); f.oninput = hojd;
+  f.focus(); f.setSelectionRange(f.value.length, f.value.length);
+  let klart = false;
+  const spara = ok => {
+    if (klart) return; klart = true;
+    const i = S.rattar; S.rattar = null;
+    const y = yttranden(s)[i], ny = f.value.replace(/\s+/g, ' ').trim();
+    if (ok && y && ny && ny !== y.text) {
+      skicka({ typ: 'ratta', id: s.id, kanal: y.kanal, start: y.start, text: ny });
+      y.text = ny;
+    }
+    huvud();
+    $('huvud').querySelector(`[data-rad="${i}"]`)?.focus({ preventScroll: true });
+  };
+  f.onkeydown = ev => {
+    if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); spara(true); }
+    else if (ev.key === 'Escape') { ev.stopPropagation(); spara(false); }
+  };
+  f.onblur = () => spara(true);
 }
 
 
-const skriver = () => document.activeElement?.tagName === 'INPUT';
+const skriver = () => ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
 let kopTid;
 lyssna(m => {
   if (m.typ === 'lista') {
@@ -230,7 +265,7 @@ lyssna(m => {
     if (!skriver()) lista();
   }
   else if (m.typ === 'samtal') {
-    if (m.samtal?.id !== S.samtal?.id) { $('huvud').scrollTop = 0; S.kopierat = null; }
+    if (m.samtal?.id !== S.samtal?.id) { $('huvud').scrollTop = 0; S.kopierat = null; S.rattar = null; }
     S.samtal = m.samtal; S.delning = m.delning || null;
     if (skriver()) return;
     lista(); huvud();
@@ -244,6 +279,12 @@ lyssna(m => {
     $('kopiera')?.classList.add('klar');
     Toast.visa('Titeln, talarna och allt som sades ligger i urklipp.', { rubrik: 'Samtalet är kopierat' });
     clearTimeout(kopTid); kopTid = setTimeout(() => { S.kopierat = null; $('kopiera')?.classList.remove('klar'); }, 2400);
+  } else if (m.typ === 'lart') {
+    // Vad ordlistan lärde sig av rättelsen (eller glömde, när du rättat tillbaka något den ändrat)
+    const nya = m.ord.filter(o => !o.bort), bort = m.ord.filter(o => o.bort);
+    const par = l => l.map(o => `”${o.hort}” blir ”${o.ratt}”`).join(', ');
+    if (nya.length) Toast.visa(`${par(nya)} i nästa samtal.`, { rubrik: 'Ordlistan har lärt sig', tid: 6000 });
+    if (bort.length) Toast.visa(`${par(bort)} inte längre.`, { rubrik: 'Borttaget ur ordlistan', tid: 6000 });
   } else if (m.typ === 'fel') Toast.visa(m.text, { typ: 'fel' });
   else if (m.typ === 'prov-meny') { const b = $('mer'); if (b) meny(b, S.samtal.id, !!m.fraga); }
 });

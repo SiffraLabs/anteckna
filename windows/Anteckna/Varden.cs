@@ -61,6 +61,7 @@ namespace Anteckna
             this.prov = prov;
             ui.CreateControl();
             motorn = new Motorn(inst);
+            Ordlista.Skapa();
 
             menyn = new Menyn(MenyData());
             menyn.Klickad += MenyVal;
@@ -348,6 +349,7 @@ namespace Anteckna
             ikon.Text = "Anteckna · Redo · Ctrl+Alt+A startar";
             Logg.Skriv($"Anteckning stoppad: {s.Id}, {s.LangdS:0} s, {s.Yttranden.Count} yttranden, källa {s.Kalla}");
             Visa(s.Id);
+            DelaSjalv(s.Id);
             SkickaInstallningar();
             if (rutanVantar && release != null && uppdaterar == null) { rutanVantar = false; notis.Visa(release.Version.ToString(3), release.Nytt); }
             if (prov != null && bildmapp != null) await BilderOchSlut();
@@ -398,10 +400,27 @@ namespace Anteckna
                     catch (Exception e) { Logg.Skriv("Radera: " + e.Message); }
                     SkickaLista(); SkickaSamtal();
                     break;
+                case "ratta":
+                    Ratta(id, Str("kanal"), m.TryGetProperty("start", out var st) && st.TryGetDouble(out double sd) ? sd : -1, Str("text"));
+                    break;
                 case "personer":
                     if (m.TryGetProperty("antal", out var a) && a.TryGetInt32(out int antal)) Dela(id, antal);
                     break;
             }
+        }
+
+        /// <summary>Du har rättat en rad: den sparas, och orden du bytte läggs i din ordlista, så att de blir rätt i
+        /// nästa samtal. Fönstret får veta vad listan lärde sig.</summary>
+        void Ratta(string id, string kanal, double start, string text)
+        {
+            string? fore = Samtal.Ratta(id, kanal, start, text);
+            if (fore == null) { fonstret?.Skicka(new { typ = "fel", text = "Raden gick inte att spara. Försök igen." }); SkickaSamtal(); return; }
+            List<Ordlista.Andring> lart = new();
+            try { lart = Ordlista.Lar(fore, text); }
+            catch (Exception e) { Logg.Skriv("Ordlistan: " + e.Message); }
+            Logg.Skriv($"Rättad rad i {id}, {lart.Count} ändringar i ordlistan");
+            SkickaSamtal();
+            if (lart.Count > 0) fonstret?.Skicka(new { typ = "lart", ord = lart.Select(a => new { hort = a.Hort, ratt = a.Ratt, bort = a.Borttagen }) });
         }
 
         void Kopiera(string id)
@@ -420,7 +439,15 @@ namespace Anteckna
             }
         }
 
-        void Dela(string id, int antal)
+        void Dela(string id, int antal) =>
+            Dela(id, (lage, ct) => Talaruppdelning.Dela(id, antal, lage, ct));
+
+        /// <summary>Hela samtalet hördes i mikrofonen: talarna skiljs åt av sig själva när det är slut (två om rösterna
+        /// är olika, annars en), så att utskriften har båda utan att du behöver välja.</summary>
+        void DelaSjalv(string id) =>
+            Dela(id, (lage, ct) => Talaruppdelning.DelaSjalv(id, lage, ct));
+
+        void Dela(string id, Func<Action<string, double>, CancellationToken, Task> gor)
         {
             if (delas.ContainsKey(id) || Samtal.MappFor(id) == null) return;
             delas[id] = ("Skiljer rösterna åt", 0);
@@ -431,7 +458,7 @@ namespace Anteckna
                 string? fel = null;
                 try
                 {
-                    await Talaruppdelning.Dela(id, antal, (text, p) =>
+                    await gor((text, p) =>
                     {
                         if (Math.Abs(p - senast) < 0.02 && p < 1) return;
                         senast = p;
@@ -616,6 +643,9 @@ namespace Anteckna
         {
             string b = Environment.GetEnvironmentVariable("ANTECKNA_BREDD") is { Length: > 0 } x ? "-" + x : "";
             await Task.Delay(2500);
+            // Provläget väntar in talaruppdelningen, så att bilden visar talarna
+            for (int i = 0; i < 1200 && delas.Count > 0; i++) await Task.Delay(500);
+            if (delas.Count == 0) await Task.Delay(1200);
             await Bild(fonstret!, "fonster" + b);
             Avsluta();
         }

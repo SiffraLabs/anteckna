@@ -182,10 +182,11 @@ namespace Anteckna
                 {
                     case "ready": motorn.ArRedo(); break;
                     case "commit":
-                        if (y != null) { y.Text = Snygga(y.Text + " " + text); Gissning?.Invoke(y, null); }
+                        // Ordlistan rättar hela yttrandet varje gång, så att också ord som kommer i två bitar (en TM) rättas
+                        if (y != null) { y.Hort = Snygga(y.Hort + " " + text); y.Text = Ordlista.Tillampa(y.Hort); Gissning?.Invoke(y, null); }
                         break;
                     case "partial":
-                        if (y != null) Gissning?.Invoke(y, Snygga(text));
+                        if (y != null) Gissning?.Invoke(y, Ordlista.Tillampa(Snygga(text)));
                         break;
                     case "done":
                         lock (las) if (oppna.Count > 0) oppna.Dequeue();

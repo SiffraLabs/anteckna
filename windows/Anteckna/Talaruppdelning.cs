@@ -124,6 +124,98 @@ namespace Anteckna
             Logg.Skriv($"Talaruppdelningen: {id}, {personer} personer, {nya.Values.Distinct().Count()} röster på {klocka.Elapsed.TotalSeconds:0.0} s");
         }
 
+        /// <summary>Under den här kvoten är det två personer: hur lika delarna i de två rösterna är sinsemellan, delat med
+        /// hur lika delarna inom den minst enhetliga rösten är (3D-Speakers avtryck, cosinus). Uppmätt på riktiga samtal
+        /// i headset och högtalartelefon (december 2026): två personer 0,14, 0,30 och 0,50; en person delad i två 0,85–1,63.</summary>
+        const float TvaRoster = 0.7f;
+
+        /// <summary>Den mindre rösten måste ha minst så stor del av talet. Två personer i de riktiga samtalen: 31–50 %; en
+        /// person delad i två: ofta 4–5 %, när delningen bara skilt ut några andetag eller skratt.</summary>
+        const double MinstaAndel = 0.08;
+
+        /// <summary>
+        /// Efter ett samtal där allt hördes i mikrofonen (headset eller telefon där båda rösterna kommer i samma ljud) delas
+        /// det av sig självt: mikrofonen delas i två röster, och är de olika nog blir det två talare. Är det bara du blir
+        /// det en. Gör inget om talarna redan valts eller om datorns ljud har tal (då skiljer kanalerna redan på er).
+        /// Svarar med hur många det blev, eller 0 när inget gjordes.
+        /// </summary>
+        public static async Task<int> DelaSjalv(string id, Action<string, double> lage, CancellationToken ct)
+        {
+            var s = Samtal.Oppna(id);
+            if (s == null || s.Pagar || s.Personer > 0 || s.Yttranden.Any(y => y.Kanal == "ljud" || y.Talare != null)) return 0;
+            if (s.Yttranden.Count < 2 || s.Yttranden.Sum(y => y.Slut - y.Start) < 20) return 0;
+            var klocka = System.Diagnostics.Stopwatch.StartNew();
+            if (!ModellernaFinns || !Stammer(Segmentering.Fil, Segmentering.Sha256) || !Stammer(Roster.Fil, Roster.Sha256))
+                await Hamta(p => lage("Hämtar röstmodellen", p), ct);
+            lage("Skiljer rösterna åt", 0);
+            var (ljud, hz) = LasWav(Path.Combine(s.Mapp, "mik.wav"));
+            var delar = await Task.Run(() => Kor(ljud, 2, p => lage("Skiljer rösterna åt", p * 0.97)), ct);
+            float? lik = await Task.Run(() => Kvot(ljud, hz, delar), ct);
+            bool tva = lik is { } l && l < TvaRoster;
+            var nya = new Dictionary<Yttrande, string>();
+            var namn = new List<Talare>();
+            if (tva) Tilldela(s, "mik", 2, ljud, hz, delar, nya, namn);
+            var f = Samtal.Oppna(id) ?? throw new InvalidOperationException("samtalet går inte att läsa");
+            if (f.Personer > 0) return 0;   // du hann välja själv under tiden
+            f.Personer = tva ? 2 : 1;
+            foreach (var y in f.Yttranden)
+            {
+                var gammal = s.Yttranden.FirstOrDefault(o => o.Kanal == y.Kanal && Math.Abs(o.Start - y.Start) < 0.01);
+                y.Talare = gammal != null && nya.TryGetValue(gammal, out var t) ? t : null;
+            }
+            foreach (var t in namn)
+                if (!f.TalareLista.Any(o => o.Id == t.Id)) f.TalareLista.Add(t);
+            f.Spara();
+            Logg.Skriv($"Talaruppdelningen av sig själv: {id}, kvot {(lik is { } v ? v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "-")}, " +
+                $"{f.Personer} personer, {nya.Values.Distinct().Count()} röster på {klocka.Elapsed.TotalSeconds:0.0} s");
+            return f.Personer;
+        }
+
+        /// <summary>Hur lika de två rösterna är: ett avtryck per del (de längsta, högst 12 per röst, minst 1,5 s), och
+        /// medelvärdet av cosinus mellan rösternas delar delat med medelvärdet inom den röst vars delar är minst lika
+        /// varandra. Är det en person delad i två är delarna lika oavsett röst (kvot runt 1 eller mer). null när en av
+        /// rösterna knappt hörs (under 5 s, under 8 % av talet eller färre än två delar): då är det en person.</summary>
+        static float? Kvot(float[] ljud, int hz, List<(float Start, float Slut, int Rost)> delar)
+        {
+            var roster = delar.GroupBy(d => d.Rost).ToList();
+            double alla = delar.Sum(d => (double)(d.Slut - d.Start));
+            if (roster.Count < 2 || roster.Any(g => g.Sum(d => d.Slut - d.Start) < 5 || g.Sum(d => (double)(d.Slut - d.Start)) < MinstaAndel * alla)) return null;
+            LaddaOnnx();
+            var c = new SpeakerEmbeddingExtractorConfig { Model = Roster.Fil, NumThreads = Math.Max(1, Environment.ProcessorCount / 2) };
+            using var ex = new SpeakerEmbeddingExtractor(c);
+            var avtryck = new List<List<float[]>>();
+            foreach (var g in roster.Take(2))
+            {
+                var lista = new List<float[]>();
+                foreach (var (a, b, _) in g.Where(d => d.Slut - d.Start >= 1.5f).OrderByDescending(d => d.Slut - d.Start).Take(12))
+                {
+                    int i0 = Math.Clamp((int)(a * hz), 0, ljud.Length), i1 = Math.Clamp((int)(b * hz), 0, ljud.Length);
+                    using var st = ex.CreateStream();
+                    st.AcceptWaveform(hz, ljud[i0..i1]);
+                    st.InputFinished();
+                    lista.Add(Norm(ex.Compute(st)));
+                }
+                if (lista.Count < 2) return null;
+                avtryck.Add(lista);
+            }
+            static float Dot(float[] x, float[] y) { float s = 0; for (int k = 0; k < x.Length; k++) s += x[k] * y[k]; return s; }
+            static float Inom(List<float[]> l)
+            {
+                double s = 0; int n = 0;
+                for (int i = 0; i < l.Count; i++) for (int j = i + 1; j < l.Count; j++) { s += Dot(l[i], l[j]); n++; }
+                return (float)(s / n);
+            }
+            double mellan = avtryck[0].SelectMany(x => avtryck[1].Select(y => (double)Dot(x, y))).Average();
+            float minst = Math.Min(Inom(avtryck[0]), Inom(avtryck[1]));
+            return minst > 0 ? (float)(mellan / minst) : null;
+        }
+
+        static float[] Norm(float[] v)
+        {
+            double n = Math.Sqrt(v.Sum(x => (double)x * x));
+            return n > 0 ? v.Select(x => (float)(x / n)).ToArray() : v;
+        }
+
         static (float[] Ljud, int Hz) LasWav(string fil)
         {
             using var r = new WaveFileReader(fil);

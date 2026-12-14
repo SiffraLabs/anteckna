@@ -25,9 +25,11 @@ vill, till exempel i den språkmodell du själv använder för att få en samman
 - **Talet blir text i datorn** med [Dikteras](https://github.com/SiffraLabs/diktera) talmodell för svenska
   ([KlangAI/pianissimo-sv-onnx](https://huggingface.co/KlangAI/pianissimo-sv-onnx)) i processorn. Anteckna startar en
   egen kopia av Dikteras talmotor på en ledig port, så att Diktera och Anteckna inte stör varandra.
-- **Talarna hålls isär.** Mikrofonen (du) och datorns ljud (de andra i ett samtal på datorn) spelas in var för sig. Sitter
-  ni vid samma mikrofon, till exempel en högtalartelefon, väljer du hur många ni var, så delar Anteckna rösterna med
-  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) i datorn.
+- **Talarna hålls isär.** Mikrofonen (du) och datorns ljud (de andra i ett samtal på datorn) spelas in var för sig. Hörs
+  båda rösterna i mikrofonen, till exempel ett telefonsamtal genom headsetet eller en högtalartelefon, delar Anteckna
+  rösterna av sig själv när samtalet är slut, med [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) i datorn.
+- **Ordlistan lär sig.** Klicka i en rad och rätta den, så läggs orden du bytte i din egen ordlista och blir rätt i nästa
+  samtal.
 - **Inget skickas någonstans.** Ljudet och utskriften sparas i `%LOCALAPPDATA%\Anteckna\samtal`, utanför Dokument, så att
   de inte heller synkas till OneDrive.
 - **Spelar aldrig in av sig själv.** Bara när du trycker Ctrl+Alt+A eller väljer det vid ikonen.
@@ -56,8 +58,10 @@ samtalet är slut.
 - **Ctrl+Alt+A** startar och stoppar. Under samtalet syns en mörk panel till höger med tiden, talarna och utskriften.
   Den ligger ovanpå allt men tar inte fokus från samtalet.
 - Efteråt öppnas fönstret: tidigare samtal till vänster, talarnas tidslinje överst och utskriften under.
-- **Personer i samtalet:** välj hur många ni var (1–5), så delar Anteckna rösterna. Första gången hämtas två öppna
+- **Personer i samtalet:** hördes allt i mikrofonen avgör Anteckna själv om ni var en eller två när du stoppar. Var ni
+  fler, eller blev det fel, väljer du hur många ni var (1–5), så delas rösterna om. Första gången hämtas två öppna
   modeller (cirka 46 MB, se nedan). Klicka på ett namn för att byta det, till exempel från *Andra* till den du pratade med.
+- **Rätta en rad** genom att klicka i texten. Enter sparar och Esc ångrar. Orden du bytte läggs i din ordlista (se nedan).
 - **Kopiera samtalet** lägger titeln, datumet, talarna och varje yttrande med tid och namn i urklipp.
 - **Byt namn och radera** ett samtal under **⋯** bredvid det, eller högerklicka på det i listan. Ett raderat samtal hamnar
   i Papperskorgen.
@@ -73,9 +77,23 @@ som står vid mikrofonen, och väljer om Anteckna ska starta med Windows.
 Inställningarna sparas i `%APPDATA%\Anteckna\config.json`. Loggen `%LOCALAPPDATA%\Anteckna\anteckna.log` innehåller bara
 tider och antal, aldrig vad som sades.
 
+### Ordlistan
+
+Talmotorn hör ibland fel på ord den inte känner, som *kravspel* för *kravspec*. Anteckna rättar dem med två listor:
+
+- **Grundlistan** följer med programmet (`windows/Anteckna/grundlista.json`): allmänna ord som alla får. Inga namn.
+- **Din lista** i `%APPDATA%\Anteckna\ordlista.json` börjar tom och finns bara i din dator. När du rättar en rad i
+  fönstret läggs orden du bytte där (högst tre ord åt gången), och Anteckna säger vad den lärt sig. Vanliga småord, ord
+  som bara fått liten bokstav och tillägg lärs inte. Rättar du tillbaka ett ord som listan ändrat tas det bort ur listan.
+
+Filen har samma form som Dikteras ordlista, `{"hört": "rätt"}`, och går att fylla på med ett eget skript; Anteckna läser
+om den när den ändras. Ett hört ord med stor bokstav (*Lund*) rättas bara när det står exakt så, så att vanliga ord
+(*lund*) får vara. Din lista går före grundlistan.
+
 ### Talaruppdelningen
 
-När du väljer hur många ni var hämtar Anteckna två öppna modeller till `%LOCALAPPDATA%\Anteckna\modeller` och
+Hördes hela samtalet i mikrofonen delar Anteckna mikrofonen i två röster när du stoppar och jämför dem. Är de olika nog
+blir det två talare, annars en. Väljer du själv hur många ni var gäller det. Första gången hämtar Anteckna två öppna modeller till `%LOCALAPPDATA%\Anteckna\modeller` och
 kontrollerar dem mot sina SHA-256: pyannote segmentation 3.0 (MIT) och 3D-Speaker ERes2Net (Apache 2.0), i de versioner
 som [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) ger ut. Sedan sker allt i datorn. Hörs de andra i datorns ljud
 är mikrofonen du och datorns ljud delas på de andra. Sitter ni vid samma mikrofon är den starkaste rösten du och de

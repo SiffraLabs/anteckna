@@ -12,6 +12,8 @@ namespace Anteckna
     {
         static readonly string Mapp = Data.Prov ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Anteckna");
         static readonly string Fil = Path.Combine(Mapp, "config.json");
+        /// <summary>Mappen med inställningarna och din ordlista (%APPDATA%\Anteckna, i provläget provmappen).</summary>
+        public static string Katalog => Mapp;
 
         /// <summary>Namnet på den som talar i mikrofonen.</summary>
         [JsonPropertyName("namn")] public string Namn { get; set; } =
