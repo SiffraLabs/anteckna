@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.Dsp;
 using NAudio.Wave;
@@ -10,22 +11,17 @@ namespace Anteckna
 {
     /// <summary>
     /// En ljudkälla under samtalet: mikrofonen eller datorns ljud (det Teams och Meet spelar upp, via WASAPI loopback).
-    /// Ljudet görs om till 16 kHz mono, sparas som WAV i samtalets mapp och delas i yttranden med en enkel
-    /// energigräns som följer bruset. Varje yttrande strömmas till talmotorn medan det pågår.
+    /// Ljudet görs om till 16 kHz mono, sparas som WAV i samtalets mapp och delas i yttranden (Taldelare). Varje
+    /// yttrande strömmas till talmotorn medan det pågår.
     /// Källan kan också vara en WAV-fil som spelas i realtid (provläget, --prov), så att kedjan går att prova utan ljud i rummet.
     /// </summary>
     internal sealed class Kanal : IDisposable
     {
-        const int Hz = 16000;
-        const int Ram = 320;                 // 20 ms
-        const int ForRamar = 15;             // 300 ms före talet skickas med
-        const int SlutRamar = 40;            // 800 ms tystnad avslutar ett yttrande
-        const int LangstRamar = 30 * 50;     // 30 s, sedan delas det vid nästa paus
-        const int HardRamar = 45 * 50;
+        const int Hz = Taldelare.Hz;
 
         public readonly string Namn;
         readonly Stopwatch klocka;
-        readonly Motorn.Klient klient;
+        readonly Taldelare delare;
         readonly WaveFileWriter wav;
         readonly IWaveIn? kalla;
         readonly WdlResampler? rs;
@@ -38,26 +34,18 @@ namespace Anteckna
         volatile bool slut;
 
         long skrivna;                        // sampel i 16 kHz sedan start
-        long ramNr;                          // 20 ms-ramar sedan start
         double senastData;
-        readonly short[] ram = new short[Ram];
-        int iRam;
-        readonly short[][] forRoll = new short[ForRamar][];
-        int forPos, forAntal;
-        float brus = -55f;
-        bool iTal;
-        int over, under, talRamar;
-        Yttrande? nu;
 
-        public float Niva { get; private set; }      // 0..1, för staplarna
-        public bool HarTal { get; private set; }
+        /// <summary>0–1, för staplarna.</summary>
+        public float Niva => delare.Niva;
+        public bool HarTal => delare.HarTal;
         public string? Fel { get; private set; }
         public string Enhet { get; private set; } = "";
 
-        public Kanal(string namn, string mapp, Stopwatch klocka, Motorn.Klient klient, string? provfil = null, string mikId = "")
+        public Kanal(string namn, string mapp, Stopwatch klocka, Motorklient klient, string? provfil = null, string mikId = "")
         {
-            Namn = namn; this.klocka = klocka; this.klient = klient;
-            for (int i = 0; i < ForRamar; i++) forRoll[i] = new short[Ram];
+            Namn = namn; this.klocka = klocka;
+            delare = new Taldelare(namn, klient.Borja, klient.Ljud, klient.Sluta);
             wav = new WaveFileWriter(Path.Combine(mapp, namn + ".wav"), new WaveFormat(Hz, 16, 1));
             if (provfil != null)
             {
@@ -68,7 +56,7 @@ namespace Anteckna
             }
             try
             {
-                var en = new MMDeviceEnumerator();
+                using var en = new MMDeviceEnumerator();
                 if (namn == "ljud")
                 {
                     var d = en.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
@@ -174,67 +162,14 @@ namespace Anteckna
             }
         }
 
-        /// <summary>Under låset: sparar, delar i 20 ms-ramar och följer talet.</summary>
+        /// <summary>Under låset: sparar och låter Taldelare följa talet.</summary>
         void Skriv(short[] pcm, int n)
         {
             var bytes = new byte[n * 2];
             Buffer.BlockCopy(pcm, 0, bytes, 0, n * 2);
             wav.Write(bytes, 0, bytes.Length);
-            for (int i = 0; i < n; i++)
-            {
-                ram[iRam++] = pcm[i];
-                if (iRam == Ram) { Ramen(); iRam = 0; }
-            }
+            delare.Skriv(pcm.AsSpan(0, n));
             skrivna += n;
-        }
-
-        void Ramen()
-        {
-            ramNr++;
-            double sum = 0;
-            for (int i = 0; i < Ram; i++) sum += (double)ram[i] * ram[i];
-            float db = (float)(20 * Math.Log10(Math.Sqrt(sum / Ram) / 32768.0 + 1e-9));
-            Niva = Math.Clamp((db + 60f) / 50f, 0f, 1f);
-            float grans = Math.Max(brus + 10f, -48f);
-            if (!iTal)
-            {
-                brus = db < brus ? brus * 0.8f + db * 0.2f : brus * 0.995f + db * 0.005f;
-                over = db > grans ? over + 1 : 0;
-                Array.Copy(ram, forRoll[forPos], Ram);
-                forPos = (forPos + 1) % ForRamar;
-                forAntal = Math.Min(forAntal + 1, ForRamar);
-                if (over >= 3) Borja();
-                return;
-            }
-            Skicka(ram);
-            talRamar++;
-            under = db < grans - 3 ? under + 1 : 0;
-            bool lang = talRamar > LangstRamar && under >= 8;
-            if (under >= SlutRamar || lang || talRamar > HardRamar) Avsluta();
-        }
-
-        void Borja()
-        {
-            iTal = true; HarTal = true; under = 0; talRamar = 0;
-            double t = (ramNr - forAntal) * Ram / (double)Hz;
-            nu = new Yttrande { Kanal = Namn, Start = Math.Max(0, t) };
-            klient.Borja(nu);
-            for (int i = 0; i < forAntal; i++) Skicka(forRoll[(forPos - forAntal + i + ForRamar) % ForRamar]);
-            forAntal = 0; over = 0;
-        }
-
-        void Skicka(short[] r)
-        {
-            var b = new byte[Ram * 2];
-            Buffer.BlockCopy(r, 0, b, 0, b.Length);
-            klient.Ljud(b);
-        }
-
-        void Avsluta()
-        {
-            if (nu != null) nu.Slut = (ramNr - under) * Ram / (double)Hz;
-            klient.Sluta();
-            iTal = false; nu = null; under = 0; over = 0;
         }
 
         public double Sekunder => skrivna / (double)Hz;
@@ -243,11 +178,13 @@ namespace Anteckna
         public void Stoppa()
         {
             slut = true;
-            try { kalla?.StopRecording(); } catch (Exception) { }
+            try { kalla?.StopRecording(); }
+            catch (COMException e) { Logg.Skriv($"{Namn}: inspelningen gick inte att stoppa: {e.Message}"); }
+            catch (InvalidOperationException e) { Logg.Skriv($"{Namn}: inspelningen gick inte att stoppa: {e.Message}"); }
             fyll?.Dispose();
             lock (las)
             {
-                if (iTal) Avsluta();
+                delare.Stoppa();
                 wav.Flush();
             }
         }
@@ -293,14 +230,14 @@ namespace Anteckna
                 {
                     var d = en.GetDevice(id);
                     if (d.State == DeviceState.Active) return d;
+                    Logg.Skriv("Den valda mikrofonen är inte inkopplad, väljs själv");
                 }
-                catch (Exception) { }
-                Logg.Skriv("Den valda mikrofonen finns inte, väljs själv");
+                catch (COMException e) { Logg.Skriv($"Den valda mikrofonen finns inte ({e.Message}), väljs själv"); }
             }
             foreach (var roll in new[] { Role.Communications, Role.Console, Role.Multimedia })
             {
                 try { return en.GetDefaultAudioEndpoint(DataFlow.Capture, roll); }
-                catch (Exception) { }
+                catch (COMException e) { Logg.Skriv($"Ingen mikrofon för {roll}: {e.Message}"); }
             }
             throw new InvalidOperationException("Ingen mikrofon hittades");
         }

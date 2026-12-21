@@ -35,8 +35,10 @@
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="2.0.4" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Anteckna.Karna\Anteckna.Karna.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="webb\**\*" LogicalName="webb/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="Resurser\*.ico" LogicalName="%(Filename)%(Extension)" />
-    <EmbeddedResource Include="grundlista.json" LogicalName="grundlista.json" />
   </ItemGroup>
 </Project>

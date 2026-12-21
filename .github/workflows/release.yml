@@ -19,6 +19,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Test the core library
+        run: dotnet test --project windows/Anteckna.Karna.Tests -c Release
+
       # Paketen kommer ur packages.lock.json (låst läge när CI är satt) och måste vara signerade enligt nuget.config.
       # Anteckna är en enda programfil; versionen i filen är taggens, och programmets självuppdatering hämtar
       # Anteckna-x.y.z-Windows-x64.exe ur releasen och jämför den med kontrollsumman som GitHub räknar fram.

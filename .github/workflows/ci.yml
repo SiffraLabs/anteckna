@@ -20,3 +20,6 @@ jobs:
 
       - name: Build Anteckna (locked packages)
         run: dotnet build windows/Anteckna/Anteckna.csproj -c Release
+
+      - name: Test the core library
+        run: dotnet test --project windows/Anteckna.Karna.Tests -c Release

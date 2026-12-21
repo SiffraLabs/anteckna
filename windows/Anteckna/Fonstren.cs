@@ -1,5 +1,7 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -37,7 +39,28 @@ namespace Anteckna
             };
         }
 
-        protected override void Laddad() { if (Matning.Film != null) BeginInvoke(async () => { await Task.Delay(300); await Matning.Filma(this); }); }
+        protected override void Laddad() { if (Matning.Film is { } mapp) BeginInvoke(async () => { await Task.Delay(300); await Filma(mapp); }); }
+
+        /// <summary>Panelen bild för bild så tätt som WebView2 hinner, med tiden i filnamnet, tills den stängs (provläget
+        /// med ANTECKNA_FILM).</summary>
+        async Task Filma(string mapp)
+        {
+            Directory.CreateDirectory(mapp);
+            int n = 0;
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                while (!IsDisposed && Visible)
+                {
+                    await Bild(Path.Combine(mapp, $"{(long)sw.Elapsed.TotalMilliseconds:D8}.png"));
+                    n++;
+                }
+            }
+            catch (IOException e) { Logg.Skriv("Filmen: " + e.Message); }
+            catch (InvalidOperationException e) { Logg.Skriv("Filmen: " + e.Message); }
+            catch (System.Runtime.InteropServices.ExternalException e) { Logg.Skriv("Filmen: " + e.Message); }
+            Logg.Skriv($"Filmen: {n} bilder på {sw.Elapsed.TotalSeconds:0.0} s");
+        }
 
         protected override bool ShowWithoutActivation => true;
 
@@ -118,12 +141,14 @@ namespace Anteckna
             base.OnHandleCreated(e);
             Hornen(false);
             var m = new MARGINS { b = 1 };
-            try { DwmExtendFrameIntoClientArea(Handle, ref m); } catch (Exception) { }
+            Windowsfel.Hresult(DwmExtendFrameIntoClientArea(Handle, ref m), "Fönstrets skugga");
         }
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
         struct MARGINS { public int l, r, t, b; }
-        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+        [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+        static extern int DwmExtendFrameIntoClientArea(IntPtr hwnd, ref MARGINS m);
 
         protected override void WndProc(ref Message m)
         {

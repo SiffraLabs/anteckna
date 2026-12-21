@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace Anteckna
 {
@@ -16,20 +17,28 @@ namespace Anteckna
     /// - Grundlistan (grundlista.json, inbyggd i programmet): allmänna ord som alla får, till exempel Lovable och
     ///   kravspec. Inga namn.
     /// - Din lista (%APPDATA%\Anteckna\ordlista.json): börjar tom och växer när du rättar en rad i fönstret. Den ligger
-    ///   bara i din dator och går att fylla på utifrån (samma form som Dikteras ordlista: {"hört": "rätt"}).
+    ///   bara i din dator och går att fylla på utifrån (samma form som Dikteras ordlista: {"hört": "rätt"}). Nycklar som
+    ///   börjar med _ är förklaringar i filen och hoppas över.
     ///
     /// Ett hört ord med bara små bokstäver ersätts oavsett stor eller liten bokstav; ett med stor bokstav (Lund) bara när
     /// det står exakt så, så att vanliga ord (lund) får vara. Står det hörda ordet först i en mening får det rätta stor
-    /// bokstav. Din lista går före grundlistan. Filen läses om när den ändras.
+    /// bokstav. Din lista går före grundlistan, och nya rader läggs överst. Filen läses om när den ändras.
     /// </summary>
     internal static class Ordlista
     {
-        public static readonly string Fil = Path.Combine(Installningar.Katalog, "ordlista.json");
-
         static readonly object las = new();
+        static string fil = Path.Combine(Data.Installningsmapp, "ordlista.json");
+        static bool laddad;
         static DateTime lastTid = DateTime.MinValue;
         static List<(string Hort, string Ratt)> grund = new(), egen = new();
         static List<(Regex Monster, string Ratt)> regler = new();
+
+        /// <summary>Din lista på disken. Proven sätter en egen fil; då läses listan om från den.</summary>
+        public static string Fil
+        {
+            get { lock (las) return fil; }
+            set { lock (las) { fil = value; laddad = false; } }
+        }
 
         /// <summary>Vanliga småord som aldrig lärs in: att rätta "det" till "de" i en rad är grammatik, inte ett hörfel.</summary>
         static readonly HashSet<string> Smaord = new(StringComparer.OrdinalIgnoreCase)
@@ -40,41 +49,42 @@ namespace Anteckna
             "vara", "hade", "alla", "andra", "mycket", "än", "här", "då", "sedan", "över", "bara", "in", "blir", "upp",
             "även", "vad", "få", "två", "vill", "ha", "många", "hur", "mer", "går", "sverige", "kronor", "detta", "nya",
             "procent", "skall", "hans", "utan", "sina", "något", "svenska", "allt", "första", "fick", "måste", "mellan",
-            "blev", "bli", "dag", "någon", "några", "sitt", "stora", "varit", "dem", "bara", "vår", "era", "er", "du",
+            "blev", "bli", "dag", "någon", "några", "sitt", "stora", "varit", "dem", "vår", "era", "er", "du",
             "dig", "mig", "oss", "honom", "henne", "dom", "ja", "nej", "nä", "jo", "eh", "öh", "mm", "liksom", "typ",
-            "ju", "väl", "nog", "lite", "så", "va", "vart", "dit", "hit", "denna", "dessa", "min", "mitt", "mina", "din",
-            "ditt", "dina", "sin", "sitt", "deras", "vem", "vilken", "vilket", "vilka", "varför", "hej", "okej", "bra",
+            "ju", "väl", "nog", "lite", "va", "vart", "dit", "hit", "denna", "dessa", "min", "mitt", "mina", "din",
+            "ditt", "dina", "deras", "vem", "vilken", "vilket", "vilka", "varför", "hej", "okej", "bra",
         };
-
-        static Ordlista() => Ladda();
 
         /// <summary>Läser om båda listorna om din fil ändrats sedan sist.</summary>
         static void Ladda()
         {
             lock (las)
             {
-                DateTime tid = File.Exists(Fil) ? File.GetLastWriteTimeUtc(Fil) : DateTime.MinValue;
-                if (tid == lastTid && regler.Count + grund.Count + egen.Count > 0) return;
+                DateTime tid = File.Exists(fil) ? File.GetLastWriteTimeUtc(fil) : DateTime.MinValue;
+                if (laddad && tid == lastTid) return;
                 lastTid = tid;
+                laddad = true;
                 if (grund.Count == 0) grund = LasJson(Grundtext());
-                egen = File.Exists(Fil) ? LasJson(LasFil()) : new();
+                egen = File.Exists(fil) ? LasJson(LasFil()) : new();
                 regler = Bygg(grund, egen);
             }
         }
 
+        /// <summary>Din fil, med några försök om den är låst en stund (någon annan skriver i den).</summary>
         static string LasFil()
         {
             for (int i = 0; ; i++)
             {
-                try { return File.ReadAllText(Fil, Encoding.UTF8); }
-                catch (IOException) when (i < 5) { System.Threading.Thread.Sleep(40); }
-                catch (Exception e) { Logg.Skriv("ordlista.json gick inte att läsa: " + e.Message); return "{}"; }
+                try { return File.ReadAllText(fil, Encoding.UTF8); }
+                catch (IOException) when (i < 5) { Thread.Sleep(40); }
+                catch (IOException e) { Logg.Skriv("ordlista.json gick inte att läsa: " + e.Message); return "{}"; }
+                catch (UnauthorizedAccessException e) { Logg.Skriv("ordlista.json gick inte att läsa: " + e.Message); return "{}"; }
             }
         }
 
         static string Grundtext()
         {
-            using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("grundlista.json");
+            using var s = typeof(Ordlista).Assembly.GetManifestResourceStream("grundlista.json");
             if (s == null) return "{}";
             using var r = new StreamReader(s, Encoding.UTF8);
             return r.ReadToEnd();
@@ -89,24 +99,25 @@ namespace Anteckna
                 if (d.RootElement.ValueKind != JsonValueKind.Object) return ut;
                 foreach (var p in d.RootElement.EnumerateObject())
                 {
-                    if (p.Name.StartsWith('_') || p.Value.ValueKind != JsonValueKind.String) continue;   // _om: en förklaring i filen
+                    if (p.Name.StartsWith('_') || p.Value.ValueKind != JsonValueKind.String) continue;
                     string h = p.Name.Trim(), r = (p.Value.GetString() ?? "").Trim();
                     if (h.Length > 0 && r.Length > 0) ut.Add((h, r));
                 }
             }
-            catch (Exception e) { Logg.Skriv("Ordlistan gick inte att läsa: " + e.Message); }
+            catch (JsonException e) { Logg.Skriv("Ordlistan gick inte att läsa: " + e.Message); }
             return ut;
         }
 
+        /// <summary>Reglerna, längsta hörda först. Din lista skriver över grundlistan där samma ord finns i båda.</summary>
         static List<(Regex, string)> Bygg(List<(string Hort, string Ratt)> g, List<(string Hort, string Ratt)> e)
         {
             var alla = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var (h, r) in g) alla[h] = r;
-            foreach (var (h, r) in e) alla[h] = r;   // din lista går före grundlistan
+            foreach (var (h, r) in e) alla[h] = r;
             return alla.OrderByDescending(kv => kv.Key.Length).Select(kv =>
             {
                 bool exakt = kv.Key.Any(char.IsUpper);
-                string m = @"(?<![\p{L}\p{N}])" + Regex.Escape(kv.Key).Replace(@"\ ", @"\s+") + @"(?![\p{L}\p{N}])";
+                string m = @"(?<![\p{L}\p{N}])" + Regex.Escape(kv.Key).Replace(@"\ ", @"\s+", StringComparison.Ordinal) + @"(?![\p{L}\p{N}])";
                 return (new Regex(m, exakt ? RegexOptions.CultureInvariant : RegexOptions.IgnoreCase | RegexOptions.CultureInvariant), kv.Value);
             }).ToList();
         }
@@ -127,7 +138,7 @@ namespace Anteckna
         static string StorForst(Match m, string text, string ratt)
         {
             if (!char.IsUpper(m.Value[0]) || char.IsUpper(ratt[0]) || !ForstIMening(text, m.Index)) return ratt;
-            return char.ToUpper(ratt[0]) + ratt[1..];
+            return char.ToUpperInvariant(ratt[0]) + ratt[1..];
         }
 
         static bool ForstIMening(string text, int i)
@@ -145,7 +156,8 @@ namespace Anteckna
         /// <summary>
         /// En rad har rättats: de ord som byttes mot andra läggs i din lista (högst tre ord åt gången). Rättar du
         /// tillbaka ett ord som listan ändrat tas den raden bort i stället. Småord, ord som bara fått liten bokstav och
-        /// tillägg (Anna till Anna Berg) lärs inte. Svarar med det som ändrats i listan.
+        /// tillägg (Anna till Anna Berg) lärs inte. Första ordet i en mening har stor bokstav för att det står först, så
+        /// där lärs ordet med liten bokstav. Svarar med det som ändrats i listan.
         /// </summary>
         public static List<Andring> Lar(string fore, string efter)
         {
@@ -160,16 +172,15 @@ namespace Anteckna
                 if (fr.Count == 1 && Smaord.Contains(hort)) continue;
                 if (!hort.Any(char.IsLetter)) continue;
                 if (string.Equals(hort, ratt, StringComparison.OrdinalIgnoreCase) && !(hort.All(c => !char.IsUpper(c)) && ratt.Any(char.IsUpper))) continue;
-                if (Regex.IsMatch(ratt, @"(?<![\p{L}\p{N}])" + Regex.Escape(hort) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)) continue;
-                // Första ordet i en mening har stor bokstav för att det står först; då gäller ordet med liten bokstav
-                if (forstIMening && char.IsUpper(hort[0]) && hort.Skip(1).All(c => !char.IsUpper(c))) hort = char.ToLower(hort[0]) + hort[1..];
+                if (ti.Count > fr.Count && Regex.IsMatch(ratt, @"(?<![\p{L}\p{N}])" + Regex.Escape(hort) + @"(?![\p{L}\p{N}])", RegexOptions.IgnoreCase)) continue;
+                if (forstIMening && char.IsUpper(hort[0]) && hort.Skip(1).All(c => !char.IsUpper(c))) hort = char.ToLowerInvariant(hort[0]) + hort[1..];
                 ut.Add(Satt(hort, ratt));
             }
             return ut;
         }
 
-        /// <summary>Lägger till eller ändrar en rad i din lista. Står det rätta som hört i listan med det hörda som rätt
-        /// (du rättar tillbaka det listan ändrade) tas den raden bort.</summary>
+        /// <summary>Lägger till eller ändrar en rad i din lista, överst som i Dikteras ordlista. Står det rätta som hört
+        /// i listan med det hörda som rätt (du rättar tillbaka det listan ändrade) tas den raden bort.</summary>
         public static Andring Satt(string hort, string ratt)
         {
             lock (las)
@@ -182,13 +193,13 @@ namespace Anteckna
                 else
                 {
                     lista.RemoveAll(o => o.Hort == hort);
-                    lista.Insert(0, (hort, ratt));   // nyaste överst, som i Dikteras ordlista
+                    lista.Insert(0, (hort, ratt));
                     svar = new Andring(hort, ratt, false);
                 }
                 Spara(lista);
                 egen = lista;
                 regler = Bygg(grund, egen);
-                lastTid = File.GetLastWriteTimeUtc(Fil);
+                lastTid = File.GetLastWriteTimeUtc(fil);
                 Logg.Skriv(svar.Borttagen ? "Ordlistan: en rad borttagen" : $"Ordlistan: en rad till, {lista.Count} i din lista");
                 return svar;
             }
@@ -196,7 +207,7 @@ namespace Anteckna
 
         static void Spara(List<(string Hort, string Ratt)> lista)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Fil)!);
+            if (Path.GetDirectoryName(fil) is { Length: > 0 } mapp) Directory.CreateDirectory(mapp);
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
             {
@@ -204,20 +215,22 @@ namespace Anteckna
                 foreach (var (h, r) in lista) w.WriteString(h, r);
                 w.WriteEndObject();
             }
-            File.WriteAllBytes(Fil + ".tmp", ms.ToArray());
-            File.Move(Fil + ".tmp", Fil, true);
+            File.WriteAllBytes(fil + ".tmp", ms.ToArray());
+            File.Move(fil + ".tmp", fil, true);
         }
 
         /// <summary>Din lista finns från första start, tom, så att den går att hitta och fylla på.</summary>
         public static void Skapa()
         {
-            try { if (!File.Exists(Fil)) Spara(new()); }
-            catch (Exception e) { Logg.Skriv("ordlista.json gick inte att skapa: " + e.Message); }
+            lock (las)
+            {
+                try { if (!File.Exists(fil)) Spara(new()); }
+                catch (IOException e) { Logg.Skriv("ordlista.json gick inte att skapa: " + e.Message); }
+                catch (UnauthorizedAccessException e) { Logg.Skriv("ordlista.json gick inte att skapa: " + e.Message); }
+            }
         }
 
         public static int Antal { get { Ladda(); lock (las) return egen.Count; } }
-
-        // ---------- Jämförelsen ----------
 
         /// <summary>Orden utan skiljetecken runt omkring, och om ordet står först i en mening.</summary>
         static List<(string Ord, bool Forst)> Ord(string t)
@@ -238,10 +251,11 @@ namespace Anteckna
         static IEnumerable<(List<string> Fran, List<string> Till, bool Forst)> Byten(List<(string Ord, bool Forst)> a, List<(string Ord, bool Forst)> b)
         {
             int n = a.Count, m = b.Count;
-            var l = new int[n + 1, m + 1];
+            var l = new int[n + 1][];
+            for (int i = 0; i <= n; i++) l[i] = new int[m + 1];
             for (int i = n - 1; i >= 0; i--)
                 for (int j = m - 1; j >= 0; j--)
-                    l[i, j] = string.Equals(a[i].Ord, b[j].Ord, StringComparison.Ordinal) ? l[i + 1, j + 1] + 1 : Math.Max(l[i + 1, j], l[i, j + 1]);
+                    l[i][j] = string.Equals(a[i].Ord, b[j].Ord, StringComparison.Ordinal) ? l[i + 1][j + 1] + 1 : Math.Max(l[i + 1][j], l[i][j + 1]);
             int x = 0, y = 0;
             var fr = new List<string>(); var ti = new List<string>(); bool forst = false;
             while (x < n || y < m)
@@ -252,7 +266,7 @@ namespace Anteckna
                     fr = new(); ti = new();
                     x++; y++;
                 }
-                else if (y < m && (x == n || l[x, y + 1] >= l[x + 1, y])) ti.Add(b[y++].Ord);
+                else if (y < m && (x == n || l[x][y + 1] >= l[x + 1][y])) ti.Add(b[y++].Ord);
                 else { if (fr.Count == 0) forst = a[x].Forst; fr.Add(a[x++].Ord); }
             }
             if (fr.Count > 0 && ti.Count > 0) yield return (fr, ti, forst);

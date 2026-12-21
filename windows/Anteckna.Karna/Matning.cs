@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
 
 namespace Anteckna
 {
@@ -19,40 +18,24 @@ namespace Anteckna
         public static readonly string? Film = Environment.GetEnvironmentVariable("ANTECKNA_FILM") is { Length: > 0 } f ? f : null;
         static readonly Stopwatch Klocka = Stopwatch.StartNew();
         static readonly object Las = new();
+        static readonly JsonSerializerOptions Ut = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
         public static double Ms => Klocka.Elapsed.TotalMilliseconds;
 
         public static void Skriv(string fil, object rad)
         {
             if (Mapp == null) return;
-            try
+            string json = JsonSerializer.Serialize(rad, Ut);
+            lock (Las)
             {
-                string json = JsonSerializer.Serialize(rad, new JsonSerializerOptions
-                {
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-                });
-                lock (Las)
+                try
                 {
                     Directory.CreateDirectory(Mapp);
                     File.AppendAllText(Path.Combine(Mapp, fil), json + "\n", new UTF8Encoding(false));
                 }
+                catch (IOException e) { Logg.Skriv($"Mätningen: {fil} gick inte att skriva: {e.Message}"); }
+                catch (UnauthorizedAccessException e) { Logg.Skriv($"Mätningen: {fil} gick inte att skriva: {e.Message}"); }
             }
-            catch (Exception) { }
-        }
-
-        /// <summary>Panelen bild för bild så tätt som WebView2 hinner, med tiden i filnamnet, tills den stängs.</summary>
-        public static async Task Filma(Webbfonster f)
-        {
-            if (Film == null) return;
-            Directory.CreateDirectory(Film);
-            int n = 0;
-            var sw = Stopwatch.StartNew();
-            while (!f.IsDisposed && f.Visible)
-            {
-                try { await f.Bild(Path.Combine(Film, $"{(long)sw.Elapsed.TotalMilliseconds:D8}.png")); n++; }
-                catch (Exception) { break; }
-            }
-            Logg.Skriv($"Filmen: {n} bilder på {sw.Elapsed.TotalSeconds:0.0} s");
         }
     }
 }

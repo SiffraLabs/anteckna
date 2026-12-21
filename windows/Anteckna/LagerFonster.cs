@@ -31,20 +31,50 @@ namespace Anteckna
         private struct BLANDNING { public byte BlendOp; public byte BlendFlags; public byte SourceConstantAlpha; public byte AlphaFormat; }
 
         [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
         private static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst, ref PUNKT pptDst, ref STORLEK psize,
             IntPtr hdcSrc, ref PUNKT pprSrc, int crKey, ref BLANDNING pblend, int dwFlags);
 
-        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
-        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
-        [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
-        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
+
+        [DllImport("gdi32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
+
+        [DllImport("gdi32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool DeleteObject(IntPtr hObject);
 
         private bool _klickaIgenom;
         private const int GWL_EXSTYLE = -20;
-        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        /// <summary>Ritningen har gått fel en gång och det är loggat: fönstret ritas om tätt, så felet loggas bara första
+        /// gången.</summary>
+        private bool _ritfelLoggat;
 
         /// <summary>Släpper igenom musen eller inte (Baren tar emot klick bara när den har en knapp).</summary>
         // Ingen formulärdesigner används; egenskapen sätts bara i koden (WinForms-analysen WFO1000 i .NET 9 och senare).
@@ -57,9 +87,13 @@ namespace Anteckna
                 if (_klickaIgenom == value) return;
                 _klickaIgenom = value;
                 if (!IsHandleCreated) return;
+                Marshal.SetLastPInvokeError(0);
                 int stil = GetWindowLong(Handle, GWL_EXSTYLE);
+                if (stil == 0 && Marshal.GetLastPInvokeError() != 0) { Logg.Skriv("Fönstrets stil gick inte att läsa: " + Windowsfel.Text()); return; }
                 stil = value ? stil | WS_EX_TRANSPARENT : stil & ~WS_EX_TRANSPARENT;
-                SetWindowLong(Handle, GWL_EXSTYLE, stil);
+                Marshal.SetLastPInvokeError(0);
+                if (SetWindowLong(Handle, GWL_EXSTYLE, stil) == 0 && Marshal.GetLastPInvokeError() != 0)
+                    Logg.Skriv("Klicka igenom gick inte att " + (value ? "slå på: " : "slå av: ") + Windowsfel.Text());
             }
         }
 
@@ -117,15 +151,22 @@ namespace Anteckna
                 var kalla = new PUNKT(0, 0);
                 var mal = new PUNKT(pos.X, pos.Y);
                 var blandning = new BLANDNING { BlendOp = AC_SRC_OVER, BlendFlags = 0, SourceConstantAlpha = alfa, AlphaFormat = AC_SRC_ALPHA };
-                UpdateLayeredWindow(Handle, skarm, ref mal, ref storlek, minne, ref kalla, 0, ref blandning, ULW_ALPHA);
+                Ritfel(UpdateLayeredWindow(Handle, skarm, ref mal, ref storlek, minne, ref kalla, 0, ref blandning, ULW_ALPHA), "Fönstret gick inte att rita");
             }
             finally
             {
-                ReleaseDC(IntPtr.Zero, skarm);
-                if (hbm != IntPtr.Zero) { SelectObject(minne, gammal); DeleteObject(hbm); }
-                DeleteDC(minne);
+                Ritfel(ReleaseDC(IntPtr.Zero, skarm) == 1, "Skärmens yta gick inte att släppa");
+                if (hbm != IntPtr.Zero) { SelectObject(minne, gammal); Ritfel(DeleteObject(hbm), "Bilden gick inte att ta bort"); }
+                Ritfel(DeleteDC(minne), "Ytan gick inte att ta bort");
             }
             if (!Visible) Show();
+        }
+
+        private void Ritfel(bool ok, string vad)
+        {
+            if (ok || _ritfelLoggat) return;
+            _ritfelLoggat = true;
+            Logg.Skriv($"{vad}: {Windowsfel.Text()} (loggas en gång per fönster)");
         }
 
         /// <summary>

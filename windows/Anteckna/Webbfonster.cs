@@ -123,24 +123,38 @@ namespace Anteckna
             webb.CoreWebView2.PostWebMessageAsJson(json);
         }
 
-        // Windows 11: rundade hörn och mörk eller ljus ram.
-        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
+        [DllImport("dwmapi.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int val, int size);
 
+        const int DwmwaUseImmersiveDarkMode = 20, DwmwaWindowCornerPreference = 33, DwmwcpRound = 2;
+
+        /// <summary>Windows 11: rundade hörn och mörk eller ljus ram. Windows 10 har inga rundade hörn och svarar nej,
+        /// vilket loggas.</summary>
         protected void Hornen(bool mork)
         {
-            int rund = 2, morkt = mork ? 1 : 0;
-            DwmSetWindowAttribute(Handle, 33, ref rund, 4);     // DWMWA_WINDOW_CORNER_PREFERENCE = rund
-            DwmSetWindowAttribute(Handle, 20, ref morkt, 4);    // DWMWA_USE_IMMERSIVE_DARK_MODE
+            int rund = DwmwcpRound, morkt = mork ? 1 : 0;
+            Windowsfel.Hresult(DwmSetWindowAttribute(Handle, DwmwaWindowCornerPreference, ref rund, sizeof(int)), "Rundade hörn");
+            Windowsfel.Hresult(DwmSetWindowAttribute(Handle, DwmwaUseImmersiveDarkMode, ref morkt, sizeof(int)), "Mörk ram");
         }
 
-        [DllImport("user32.dll")] static extern bool ReleaseCapture();
-        [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool ReleaseCapture();
 
-        /// <summary>Flyttar fönstret med musen, när sidan säger att man tagit tag i dess topp.</summary>
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+
+        const int WmNclbuttondown = 0xA1, HtCaption = 2;
+
+        /// <summary>Flyttar fönstret med musen, när sidan säger att man tagit tag i dess topp: Windows får tro att
+        /// titelraden greps.</summary>
         protected void Dra()
         {
-            ReleaseCapture();
-            SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);   // WM_NCLBUTTONDOWN, HTCAPTION
+            Windowsfel.Ok(ReleaseCapture(), "Släppa musen");
+            SendMessage(Handle, WmNclbuttondown, HtCaption, IntPtr.Zero);
         }
     }
 

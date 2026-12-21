@@ -1,4 +1,4 @@
 dist/
-windows/Anteckna/bin/
-windows/Anteckna/obj/
+windows/*/bin/
+windows/*/obj/
 *.log

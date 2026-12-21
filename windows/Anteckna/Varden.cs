@@ -22,7 +22,7 @@ namespace Anteckna
     /// </summary>
     internal sealed class Varden : ApplicationContext
     {
-        static readonly TimeSpan KollaVar = TimeSpan.FromHours(4), FragaIgenEfter = TimeSpan.FromDays(1);
+        static readonly TimeSpan KollaVar = TimeSpan.FromHours(4);
 
         readonly Installningar inst = Installningar.Las();
         readonly Motorn motorn;
@@ -42,7 +42,7 @@ namespace Anteckna
         Samtal? samtal;
         Stopwatch? klocka;
         Kanal? mik, ljud;
-        Motorn.Klient? kMik, kLjud;
+        Motorklient? kMik, kLjud;
         System.Windows.Forms.Timer? takt;
         bool stoppar;
         string? visat;
@@ -122,15 +122,13 @@ namespace Anteckna
         MenyData MenyData()
         {
             string lage; Color prick;
-            if (samtal != null) { lage = "Antecknar · " + Mmss(klocka?.Elapsed.TotalSeconds ?? 0); prick = Utseende.PrickSpelar; }
+            if (samtal != null) { lage = "Antecknar · " + Samtal.Tid(klocka?.Elapsed.TotalSeconds ?? 0); prick = Utseende.PrickSpelar; }
             else if (!inst.MotornFinns) { lage = "Diktera saknas"; prick = Utseende.PrickLaddar; }
             else { lage = "Redo"; prick = Utseende.PrickRedo; }
             var mikar = Mikrofoner.Alla();
             string vald = inst.Mik.Length > 0 && mikar.Any(m => m.Id == inst.Mik) ? inst.Mik : "";
             return new MenyData(lage, prick, samtal != null, mikar, vald, release != null && Uppdatering.ArNyare(release) ? release.Version.ToString(3) : null);
         }
-
-        static string Mmss(double s) { int t = (int)Math.Max(0, s); return $"{t / 60:00}:{t % 60:00}"; }
 
         void VaxlaMenyn(Point vid)
         {
@@ -182,8 +180,7 @@ namespace Anteckna
         void SkickaInstallningar()
         {
             if (installningar == null || installningar.IsDisposed) return;
-            bool autostart = false;
-            try { autostart = Autostart.Pa; } catch (Exception) { }
+            bool autostart = Autostart.Lage();
             string? ny = release != null && Uppdatering.ArNyare(release) ? release.Version.ToString(3) : null;
             installningar.Skicka(new
             {
@@ -214,7 +211,7 @@ namespace Anteckna
                     SkickaInstallningar();
                     break;
                 case "autostart":
-                    try { Autostart.Pa = m.GetProperty("pa").GetBoolean(); } catch (Exception e) { Logg.Skriv("Autostart: " + e.Message); }
+                    if (m.TryGetProperty("pa", out var pa) && pa.ValueKind is JsonValueKind.True or JsonValueKind.False) Autostart.Satt(pa.GetBoolean());
                     SkickaInstallningar();
                     break;
                 case "mik": ValjMik(m.GetProperty("id").GetString() ?? ""); break;
@@ -391,7 +388,7 @@ namespace Anteckna
                 case "radera":
                     try
                     {
-                        if (Samtal.Radera(id))
+                        if (Papperskorgen.Radera(id))
                         {
                             Logg.Skriv($"Raderat: {id} (i Papperskorgen)");
                             if (visat == id) visat = Samtal.Alla().FirstOrDefault();
@@ -440,12 +437,12 @@ namespace Anteckna
         }
 
         void Dela(string id, int antal) =>
-            Dela(id, (lage, ct) => Talaruppdelning.Dela(id, antal, lage, ct));
+            Dela(id, (lage, ct) => Talaruppdelning.Dela(id, antal, Sherpamotor.Den, lage, ct));
 
         /// <summary>Hela samtalet hördes i mikrofonen: talarna skiljs åt av sig själva när det är slut (två om rösterna
         /// är olika, annars en), så att utskriften har båda utan att du behöver välja.</summary>
         void DelaSjalv(string id) =>
-            Dela(id, (lage, ct) => Talaruppdelning.DelaSjalv(id, lage, ct));
+            Dela(id, (lage, ct) => Talaruppdelning.DelaSjalv(id, Sherpamotor.Den, lage, ct));
 
         void Dela(string id, Func<Action<string, double>, CancellationToken, Task> gor)
         {
@@ -548,11 +545,12 @@ namespace Anteckna
             Logg.Skriv($"Ny version finns: {ny}" + (r.FilUrl != null ? "" : ", utan programfil"));
             SkickaInstallningar();
             if (uppdaterar != null) return;
-            if (manuell) { notis.Visa(ny, r.Nytt); return; }
-            if (inst.SenareVersion == ny && DateTime.UtcNow - inst.SenareTid < FragaIgenEfter) return;
-            if (notis.Visar == ny) return;
-            if (samtal != null) { rutanVantar = true; return; }
-            notis.Visa(ny, r.Nytt);
+            switch (Uppdatering.Beslut(manuell, ny, inst.SenareVersion, inst.SenareTid, DateTime.UtcNow, notis.Visar, samtal != null))
+            {
+                case Uppdatering.Fraga.Visa: notis.Visa(ny, r.Nytt); break;
+                case Uppdatering.Fraga.VantaTillSamtaletSlutat: rutanVantar = true; break;
+                case Uppdatering.Fraga.Inte: break;
+            }
         }
 
         /// <summary>Sök efter ny version: kortet säger Söker, sedan frågan eller att den senaste redan finns.</summary>
@@ -600,7 +598,10 @@ namespace Anteckna
                 try
                 {
                     Uppdatering.Release? farsk = null;
-                    try { farsk = await Uppdatering.Hamta(cts.Token); } catch (Exception) { }
+                    try { farsk = await Uppdatering.Hamta(cts.Token); }
+                    catch (HttpRequestException e) { Logg.Skriv("Uppdatering: GitHub svarade inte igen, hämtar den som visades: " + e.Message); }
+                    catch (TaskCanceledException e) { Logg.Skriv("Uppdatering: GitHub svarade inte igen, hämtar den som visades: " + e.Message); }
+                    catch (JsonException e) { Logg.Skriv("Uppdatering: GitHubs svar gick inte att läsa, hämtar den som visades: " + e.Message); }
                     r = Uppdatering.Senaste(r, farsk);
                     double senast = -1;
                     string fil = await Uppdatering.HamtaFil(r, p =>
@@ -696,7 +697,7 @@ namespace Anteckna
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { ikon.Dispose(); motorn.Dispose(); }
+            if (disposing) { ikon.Dispose(); motorn.Dispose(); kMik?.Dispose(); kLjud?.Dispose(); }
             base.Dispose(disposing);
         }
     }
@@ -742,20 +743,38 @@ namespace Anteckna
         public void Dispose()
         {
             skickare.Dispose();
-            try { kalla?.StopRecording(); kalla?.Dispose(); } catch (Exception) { }
+            try { kalla?.StopRecording(); }
+            catch (COMException e) { Logg.Skriv("Mikrofonprovet gick inte att stoppa: " + e.Message); }
+            catch (InvalidOperationException e) { Logg.Skriv("Mikrofonprovet gick inte att stoppa: " + e.Message); }
+            kalla?.Dispose();
         }
     }
 
     /// <summary>Ctrl+Alt+A i hela Windows (RegisterHotKey). Tangenten startar och stoppar, inget annat.</summary>
     internal sealed class Snabbtangent : NativeWindow, IDisposable
     {
-        [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
-        [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool RegisterHotKey(IntPtr h, int id, uint mod, uint vk);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool UnregisterHotKey(IntPtr h, int id);
+
+        bool registrerad;
         public event Action? Tryckt;
 
         public Snabbtangent() { CreateHandle(new CreateParams()); }
 
-        public bool Registrera() => RegisterHotKey(Handle, 1, 0x0001 | 0x0002 | 0x4000, (uint)Keys.A);   // Alt, Ctrl, utan upprepning
+        /// <summary>Ctrl+Alt+A utan upprepning. Nej när ett annat program redan har tangenten (det loggas).</summary>
+        public bool Registrera()
+        {
+            registrerad = RegisterHotKey(Handle, 1, 0x0001 | 0x0002 | 0x4000, (uint)Keys.A);
+            Windowsfel.Ok(registrerad, "Ctrl+Alt+A");
+            return registrerad;
+        }
 
         protected override void WndProc(ref Message m)
         {
@@ -765,7 +784,8 @@ namespace Anteckna
 
         public void Dispose()
         {
-            UnregisterHotKey(Handle, 1);
+            if (registrerad) Windowsfel.Ok(UnregisterHotKey(Handle, 1), "Släppa Ctrl+Alt+A");
+            registrerad = false;
             DestroyHandle();
         }
     }

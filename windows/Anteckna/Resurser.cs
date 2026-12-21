@@ -37,23 +37,34 @@ namespace Anteckna
 
     internal static class Skarmar
     {
-        [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
-        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Point pt, uint dwFlags);
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+        [DllImport("shcore.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
-        /// <summary>Skärmens skalning (1,0 vid 100 %, 1,5 vid 150 % …).</summary>
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr MonitorFromPoint(Point pt, uint dwFlags);
+
+        [DllImport("user32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        private const uint MonitorDefaultToNearest = 2;
+        private const int MdtEffectiveDpi = 0;
+
+        /// <summary>Skärmens skalning (1,0 vid 100 %, 1,5 vid 150 % …). Svarar Windows inte blir den 1,0, och det loggas.</summary>
         public static float Skala(Screen skarm)
         {
-            try
-            {
-                var mitt = new Point(skarm.Bounds.Left + skarm.Bounds.Width / 2, skarm.Bounds.Top + skarm.Bounds.Height / 2);
-                IntPtr mon = MonitorFromPoint(mitt, 2);
-                if (GetDpiForMonitor(mon, 0, out uint dx, out _) == 0 && dx > 0) return dx / 96f;
-            }
-            catch { }
+            var mitt = new Point(skarm.Bounds.Left + skarm.Bounds.Width / 2, skarm.Bounds.Top + skarm.Bounds.Height / 2);
+            IntPtr mon = MonitorFromPoint(mitt, MonitorDefaultToNearest);
+            int hr = GetDpiForMonitor(mon, MdtEffectiveDpi, out uint dx, out _);
+            if (hr == 0 && dx > 0) return dx / 96f;
+            Windowsfel.Hresult(hr, "Skärmens skalning");
             return 1f;
         }
 
-        public static void TillForgrunden(IntPtr hwnd) => SetForegroundWindow(hwnd);
+        /// <summary>Lägger fönstret överst. Windows kan säga nej (ett annat program har fokus och låser det), vilket loggas.</summary>
+        public static void TillForgrunden(IntPtr hwnd) => Windowsfel.Ok(SetForegroundWindow(hwnd), "Fönstret överst");
     }
 }

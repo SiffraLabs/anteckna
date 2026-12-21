@@ -25,7 +25,7 @@ namespace Anteckna
                 // Den gamla versionen stänger sig strax efter att den startat den nya
                 if (!uppdaterad) return;
                 try { if (!en.WaitOne(TimeSpan.FromSeconds(20))) return; }
-                catch (AbandonedMutexException) { }
+                catch (AbandonedMutexException) { Logg.Skriv("Den gamla versionen stängdes utan att släppa spärren; den nya tar över"); }
             }
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
             Application.EnableVisualStyles();

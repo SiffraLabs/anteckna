@@ -89,6 +89,9 @@
         "type": "Transitive",
         "resolved": "2.0.4",
         "contentHash": "SB0RbHixoblMbEAz8nMv5iHo+zAfVHQDt9upAdvav2nRa6+ygilTNQdAvSZahcAAqhOyV7Mehat1gdGq8/me/Q=="
+      },
+      "anteckna.karna": {
+        "type": "Project"
       }
     },
     "net10.0-windows7.0/win-x64": {

@@ -1,0 +1,12 @@
+provnamn = ["test_*.py", "prova_*.py", "prova_*.mjs", "*Tests.cs"]
+karna = ["windows/Anteckna.Karna"]
+
+[typer]
+strang_javascript = true
+
+[[prov]]
+namn = "karnan"
+mapp = "windows/Anteckna.Karna.Tests"
+kor = "dotnet test --project ."
+snabb = true
+sekunder = 300

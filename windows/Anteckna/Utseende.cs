@@ -38,7 +38,9 @@ namespace Anteckna
         private static readonly PrivateFontCollection _typsnitt = new PrivateFontCollection();
         private static readonly Dictionary<int, (FontFamily Familj, FontStyle Stil)> _vikter = new Dictionary<int, (FontFamily, FontStyle)>();
 
-        [DllImport("gdi32.dll")] private static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, ref uint pcFonts);
+        [DllImport("gdi32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, ref uint pcFonts);
 
         static Utseende()
         {
@@ -52,9 +54,11 @@ namespace Anteckna
                     _typsnitt.AddMemoryFont(minne, data.Length);
                     // Också för GDI, så att textfälten (TextBox) skriver i samma typsnitt
                     uint antal = 0;
-                    AddFontMemResourceEx(minne, (uint)data.Length, IntPtr.Zero, ref antal);
+                    if (AddFontMemResourceEx(minne, (uint)data.Length, IntPtr.Zero, ref antal) == IntPtr.Zero)
+                        Logg.Skriv($"Typsnittet {vikt} gick inte att ge textfälten");
                 }
-                catch { }
+                catch (FileNotFoundException e) { Logg.Skriv($"Typsnittet {vikt} saknas: {e.Message}"); }
+                catch (ExternalException e) { Logg.Skriv($"Typsnittet {vikt} gick inte att läsa: {e.Message}"); }
             }
             FontFamily? Hitta(string namn)
             {

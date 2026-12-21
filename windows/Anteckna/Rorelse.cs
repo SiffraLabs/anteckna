@@ -96,8 +96,15 @@ namespace Anteckna
     /// </summary>
     internal sealed class Takt : IDisposable
     {
-        [DllImport("winmm.dll")] private static extern uint timeBeginPeriod(uint ms);
-        [DllImport("winmm.dll")] private static extern uint timeEndPeriod(uint ms);
+        [DllImport("winmm.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern uint timeBeginPeriod(uint ms);
+
+        [DllImport("winmm.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        private static extern uint timeEndPeriod(uint ms);
+
+        private const uint TimerrNoerror = 0;
 
         private static int _igang;
         private readonly System.Windows.Forms.Timer _timer = new System.Windows.Forms.Timer { Interval = 15 };
@@ -115,7 +122,7 @@ namespace Anteckna
         {
             if (_gar) return;
             _gar = true;
-            if (_igang++ == 0) timeBeginPeriod(1);
+            if (_igang++ == 0 && timeBeginPeriod(1) != TimerrNoerror) Logg.Skriv("Klockan i Windows gick inte att göra tätare: rörelsen kan hacka");
             _timer.Start();
         }
 
@@ -124,7 +131,7 @@ namespace Anteckna
             if (!_gar) return;
             _gar = false;
             _timer.Stop();
-            if (--_igang == 0) timeEndPeriod(1);
+            if (--_igang == 0 && timeEndPeriod(1) != TimerrNoerror) Logg.Skriv("Klockan i Windows gick inte att återställa");
         }
 
         public void Dispose()

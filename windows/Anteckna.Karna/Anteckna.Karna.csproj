@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Det Anteckna gör som inte är fönster, ljud eller anrop till Windows: samtalen på disken, ordlistan,
+       inställningarna, talmotorns svar, var ett yttrande börjar och slutar, talarna och nya versioner. Går att prova
+       på vilken dator som helst (dotnet test), också utan Windows. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Anteckna.Karna</AssemblyName>
+    <RootNamespace>Anteckna</RootNamespace>
+    <!-- Appen ges ut för win-x64 och tar med sig biblioteket; låsfilen ska ha det, annars stannar bygget i GitHub (NU1004). -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Anteckna" />
+    <InternalsVisibleTo Include="Anteckna.Karna.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="grundlista.json" LogicalName="grundlista.json" />
+  </ItemGroup>
+</Project>
