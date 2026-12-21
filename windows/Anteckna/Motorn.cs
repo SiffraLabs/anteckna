@@ -22,7 +22,7 @@ namespace Anteckna
         /// Diktera själv kör), och då skulle Anteckna skicka sitt ljud till Dikteras motor.</summary>
         static int LedigPort()
         {
-            var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
             l.Start();
             int p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
             l.Stop();
@@ -48,12 +48,12 @@ namespace Anteckna
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
-                    WorkingDirectory = Path.GetDirectoryName(exe)!,
+                    WorkingDirectory = Path.GetDirectoryName(exe) ?? "",
                 });
                 if (process != null) Jobb.Knyt(process);
                 Logg.Skriv($"Talmotorn startad, pid {process?.Id}, port {port}");
             }
-            catch (Exception e) { Fel = "Talmotorn gick inte att starta."; Logg.Skriv(Fel + " " + e.Message); }
+            catch (Exception e) when (e is Win32Exception or IOException or InvalidOperationException or System.Net.Sockets.SocketException) { Fel = "Talmotorn gick inte att starta."; Logg.Skriv(Fel + " " + e.Message); }
         }
 
         /// <summary>En anslutning för kanalen till motorn som startats.</summary>

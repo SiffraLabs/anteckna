@@ -137,6 +137,8 @@ namespace Anteckna
             return l.Count > 5 ? l.GetRange(0, 5) : l;
         }
 
+        private const float KortX = Marg;
+
         private List<Del> Delar()
         {
             var d = new List<Del>();
@@ -186,18 +188,29 @@ namespace Anteckna
         {
             var delar = Delar();
             float h = delar[delar.Count - 1].Y;
-            const float kortX = Marg;
-            int pw = (int)Math.Ceiling((kortX + B + Marg) * s), ph = (int)Math.Ceiling((h + 2 * Marg + SkuggaY + Glid) * s);
-            var bmp = new Bitmap(pw, ph, PixelFormat.Format32bppArgb);
+            int pw = (int)Math.Ceiling((KortX + B + Marg) * s), ph = (int)Math.Ceiling((h + 2 * Marg + SkuggaY + Glid) * s);
+            Bitmap? ny = new Bitmap(pw, ph, PixelFormat.Format32bppArgb);
+            try
+            {
+                Rita(ny, delar, h, s, hover, inne);
+                var bmp = ny;
+                ny = null;
+                return bmp;
+            }
+            finally { ny?.Dispose(); }
+        }
+
+        private void Rita(Bitmap bmp, List<Del> delar, float h, float s, Lagen hover, double inne)
+        {
             using var g = Utseende.Rityta(bmp);
             float glid = (float)((1 - Math.Clamp(inne, 0, 1)) * Glid);
             _mal.Clear();
 
             var sk = SkuggaFor(B, h, s);
-            g.DrawImageUnscaled(sk, (int)Math.Round((kortX - Marg) * s), (int)Math.Round(glid * s));
+            g.DrawImageUnscaled(sk, (int)Math.Round((KortX - Marg) * s), (int)Math.Round(glid * s));
             var spara = g.Save();
             g.ScaleTransform(s, s);
-            g.TranslateTransform(kortX, Marg + glid);
+            g.TranslateTransform(KortX, Marg + glid);
             var kort = new RectangleF(0, 0, B, h);
             using (var v = Utseende.Rundad(kort, Radie)) g.FillPath(Brushes.White, v);
             using (var v = Utseende.Rundad(new RectangleF(0.5f, 0.5f, B - 1, h - 1), Radie - 0.5f))
@@ -234,15 +247,14 @@ namespace Anteckna
                         break;
                     case Typ.Rad:
                         RitaRad(g, del, hover, f135, f135h);
-                        _mal.Add((new RectangleF((kortX + Pad) * s, (Marg + glid + del.Y) * s, (B - 2 * Pad) * s, del.H * s), del.Id));
+                        _mal.Add((new RectangleF((KortX + Pad) * s, (Marg + glid + del.Y) * s, (B - 2 * Pad) * s, del.H * s), del.Id));
                         break;
                 }
             }
             g.Restore(spara);
-            return bmp;
         }
 
-        private void RitaRad(Graphics g, Del del, Lagen hover, Font f, Font fh)
+        private static void RitaRad(Graphics g, Del del, Lagen hover, Font f, Font fh)
         {
             var r = new RectangleF(Pad, del.Y, B - 2 * Pad, del.H);
             float hv = hover.Av("h:" + del.Id), tv = hover.Av("t:" + del.Id);
@@ -279,6 +291,15 @@ namespace Anteckna
             var l = new Lagen();
             if (over != null) l.Hamta("h:" + over).Satt(1);
             return RitaBild(s, l, 1);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _takt.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

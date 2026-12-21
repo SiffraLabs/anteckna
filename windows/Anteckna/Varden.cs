@@ -35,6 +35,7 @@ namespace Anteckna
         readonly string? bildmapp = Environment.GetEnvironmentVariable("ANTECKNA_BILD");
         readonly CancellationTokenSource cts = new();
         readonly SemaphoreSlim kollaNu = new(0);
+        readonly FileSystemWatcher vakt = new();
 
         Fonstret? fonstret;
         Installningsfonster? installningar;
@@ -55,6 +56,9 @@ namespace Anteckna
         /// <summary>Talaruppdelningar som pågår: samtalets id, vad som görs och hur långt det kommit.</summary>
         readonly Dictionary<string, (string Text, double P)> delas = new();
         MikProv? mikprov;
+
+        /// <summary>WinForms stänger Varden när programmet avslutas, och Program.Main gör det igen.</summary>
+        bool stangd;
 
         public Varden(string[]? prov, string? visa, bool uppdaterad, string? bilder)
         {
@@ -86,7 +90,6 @@ namespace Anteckna
             if (!tangent.Registrera() && Data.Prov == null)
                 ikon.ShowBalloonTip(6000, "Ctrl+Alt+A är upptaget", "Ett annat program använder Ctrl+Alt+A. Starta från menyn vid klockan.", ToolTipIcon.Info);
 
-            var vakt = new FileSystemWatcher();
             try
             {
                 Directory.CreateDirectory(Samtal.Rot);
@@ -99,7 +102,7 @@ namespace Anteckna
                 vakt.Renamed += (_, e) => Andrat(e.FullPath);
                 vakt.EnableRaisingEvents = true;
             }
-            catch (Exception e) { Logg.Skriv("Vakten: " + e.Message); }
+            catch (Exception e) when (e is ArgumentException or IOException or PlatformNotSupportedException) { Logg.Skriv("Vakten: " + e.Message); }
 
             SystemEvents.PowerModeChanged += (_, e) => { if (e.Mode == PowerModes.Resume) KollaSnart(); };
             Autostart.Rata();
@@ -140,7 +143,7 @@ namespace Anteckna
 
         void MenyVal(string id)
         {
-            if (id.StartsWith("mik:")) { ValjMik(id[4..]); return; }
+            if (id.StartsWith("mik:", StringComparison.Ordinal)) { ValjMik(id[4..]); return; }
             switch (id)
             {
                 case "start": Vaxla(); break;
@@ -223,7 +226,7 @@ namespace Anteckna
                 case "uppdatera": Uppdatera(); break;
                 case "github": Oppna("https://github.com/SiffraLabs/anteckna"); break;
                 case "diktera": Oppna("https://github.com/SiffraLabs/diktera/releases/latest"); break;
-                case "logg": Oppna(Path.GetDirectoryName(Logg.Fil)!); break;
+                case "logg": Oppna(Path.GetDirectoryName(Logg.Fil) ?? Data.Mapp); break;
                 case "avsluta": Avsluta(); break;
             }
         }
@@ -231,7 +234,7 @@ namespace Anteckna
         static void Oppna(string vad)
         {
             try { Process.Start(new ProcessStartInfo(vad) { UseShellExecute = true }); }
-            catch (Exception e) { Logg.Skriv("Öppna: " + e.Message); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Logg.Skriv("Öppna: " + e.Message); }
         }
 
         // ---------- Anteckningen ----------
@@ -249,7 +252,7 @@ namespace Anteckna
             if (samtal != null) return;
             mikprov?.Dispose(); mikprov = null;
             if (prov != null)
-                provLangd = prov.Max(f => { try { using var r = new NAudio.Wave.WaveFileReader(f); return r.TotalTime.TotalSeconds; } catch (Exception) { return 0; } });
+                provLangd = prov.Max(f => { try { using var r = new NAudio.Wave.WaveFileReader(f); return r.TotalTime.TotalSeconds; } catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException) { Logg.Skriv("Provfilen: " + e.Message); return 0; } });
             samtal = Samtal.Nytt(inst.Namn);
             klocka = Stopwatch.StartNew();
             motorn.Starta();
@@ -262,7 +265,7 @@ namespace Anteckna
                 {
                     if (string.IsNullOrWhiteSpace(y.Text) || samtal == null) return;
                     samtal.Lagg(y);
-                    try { samtal.Spara(); } catch (Exception e) { Logg.Skriv("Spara: " + e.Message); }
+                    try { samtal.Spara(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logg.Skriv("Spara: " + e.Message); }
                     panelen?.Skicka(new { typ = "rad", y.Kanal, y.Start, y.Text, namn = Namn(y.Kanal) });
                 };
             }
@@ -281,6 +284,7 @@ namespace Anteckna
                 motor = motorn.Fel,
             });
 
+            takt?.Dispose();
             takt = new System.Windows.Forms.Timer { Interval = 120 };
             takt.Tick += (_, _) => Takt();
             takt.Start();
@@ -394,7 +398,7 @@ namespace Anteckna
                             if (visat == id) visat = Samtal.Alla().FirstOrDefault();
                         }
                     }
-                    catch (Exception e) { Logg.Skriv("Radera: " + e.Message); }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or OperationCanceledException or System.Security.SecurityException) { Logg.Skriv("Radera: " + e.Message); }
                     SkickaLista(); SkickaSamtal();
                     break;
                 case "ratta":
@@ -414,7 +418,7 @@ namespace Anteckna
             if (fore == null) { fonstret?.Skicka(new { typ = "fel", text = "Raden gick inte att spara. Försök igen." }); SkickaSamtal(); return; }
             List<Ordlista.Andring> lart = new();
             try { lart = Ordlista.Lar(fore, text); }
-            catch (Exception e) { Logg.Skriv("Ordlistan: " + e.Message); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Logg.Skriv("Ordlistan: " + e.Message); }
             Logg.Skriv($"Rättad rad i {id}, {lart.Count} ändringar i ordlistan");
             SkickaSamtal();
             if (lart.Count > 0) fonstret?.Skicka(new { typ = "lart", ord = lart.Select(a => new { hort = a.Hort, ratt = a.Ratt, bort = a.Borttagen }) });
@@ -429,7 +433,7 @@ namespace Anteckna
                 fonstret?.Skicka(new { typ = "kopierat", id });
                 Logg.Skriv($"Samtalet kopierat: {id}, {text.Length} tecken");
             }
-            catch (Exception e)
+            catch (ExternalException e)
             {
                 Logg.Skriv("Urklipp: " + e.Message);
                 fonstret?.Skicka(new { typ = "fel", text = "Urklipp gick inte att nå. Försök igen." });
@@ -462,7 +466,7 @@ namespace Anteckna
                         ui.BeginInvoke(() => { delas[id] = (text, p); fonstret?.Skicka(new { typ = "delning", id, text, p }); });
                     }, cts.Token);
                 }
-                catch (Exception e)
+                catch (Exception e) when (Undantag.GarAttHantera(e))
                 {
                     fel = e is HttpRequestException or TaskCanceledException
                         ? "Röstmodellen gick inte att hämta. Kontrollera att datorn är ansluten till internet och försök igen."
@@ -497,7 +501,7 @@ namespace Anteckna
         void Andrat(string fil)
         {
             string namn = Path.GetFileName(fil);
-            if (namn.EndsWith(".wav") || namn.EndsWith(".tmp")) return;
+            if (namn.EndsWith(".wav", StringComparison.Ordinal) || namn.EndsWith(".tmp", StringComparison.Ordinal)) return;
             if (DateTime.Now - senastAndrat < TimeSpan.FromMilliseconds(400)) { ui.BeginInvoke(VantaOchVisa); return; }
             senastAndrat = DateTime.Now;
             ui.BeginInvoke(VantaOchVisa);
@@ -519,17 +523,17 @@ namespace Anteckna
         async Task KollaVersion()
         {
             try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("ANTECKNA_UPPDATERING_URL") != null ? 3 : 20), cts.Token); }
-            catch (Exception) { return; }
+            catch (OperationCanceledException) { return; }
             while (!cts.IsCancellationRequested)
             {
                 try
                 {
                     var r = await Uppdatering.Hamta(cts.Token);
-                    if (Uppdatering.ArNyare(r)) ui.BeginInvoke(() => NyVersionFunnen(r!, manuell: false));
+                    if (Uppdatering.ArNyare(r) && r is { } ny) ui.BeginInvoke(() => NyVersionFunnen(ny, manuell: false));
                     else Logg.Skriv("Ingen ny version");
                 }
-                catch (Exception e) { Logg.Skriv("Kunde inte se efter ny version: " + e.Message); }
-                try { await kollaNu.WaitAsync(KollaVar, cts.Token); } catch (Exception) { return; }
+                catch (Exception e) when (e is HttpRequestException or JsonException or OperationCanceledException) { Logg.Skriv("Kunde inte se efter ny version: " + e.Message); }
+                try { await kollaNu.WaitAsync(KollaVar, cts.Token); } catch (Exception e) when (e is OperationCanceledException or ObjectDisposedException) { return; }
             }
         }
 
@@ -564,7 +568,7 @@ namespace Anteckna
             {
                 Uppdatering.Release? r = null;
                 string? fel = null;
-                try { r = await Uppdatering.Hamta(cts.Token); } catch (Exception e) { fel = e.Message; }
+                try { r = await Uppdatering.Hamta(cts.Token); } catch (Exception e) when (e is HttpRequestException or JsonException or OperationCanceledException) { fel = e.Message; }
                 if (ur.ElapsedMilliseconds < 600) await Task.Delay(600 - (int)ur.ElapsedMilliseconds);
                 if (fel != null) Logg.Skriv("Kunde inte se efter ny version (menyn): " + fel);
                 ui.BeginInvoke(() =>
@@ -621,7 +625,7 @@ namespace Anteckna
                             Logg.Skriv("Uppdatering: bytt, Anteckna startar om");
                             Avsluta();
                         }
-                        catch (Exception e)
+                        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
                         {
                             Logg.Skriv("Uppdatering: bytet gick inte: " + e.Message);
                             uppdaterar = null; notis.Stang(); SkickaInstallningar();
@@ -629,7 +633,7 @@ namespace Anteckna
                         }
                     });
                 }
-                catch (Exception e)
+                catch (Exception e) when (Undantag.GarAttHantera(e))
                 {
                     Logg.Skriv("Uppdatering: gick inte: " + e.Message);
                     ui.BeginInvoke(() => { uppdaterar = null; notis.Stang(); SkickaInstallningar(); Oppna(r.Sida.Length > 0 ? r.Sida : Uppdatering.Sidan); });
@@ -647,7 +651,7 @@ namespace Anteckna
             // Provläget väntar in talaruppdelningen, så att bilden visar talarna
             for (int i = 0; i < 1200 && delas.Count > 0; i++) await Task.Delay(500);
             if (delas.Count == 0) await Task.Delay(1200);
-            await Bild(fonstret!, "fonster" + b);
+            if (fonstret != null) await Bild(fonstret, "fonster" + b);
             Avsluta();
         }
 
@@ -657,7 +661,7 @@ namespace Anteckna
             Directory.CreateDirectory(mapp);
             const string Nytt = "Talarna skiljs åt när du säger hur många ni var, och samtalet kopieras med en knapp.";
             release = new Uppdatering.Release(new Version(9, 0, 0), Uppdatering.Sidan, null, 0, null, Nytt);
-            var yta = Screen.PrimaryScreen!.WorkingArea;
+            var yta = (Screen.PrimaryScreen?.WorkingArea ?? SystemInformation.WorkingArea);
             menyn.Oppna(MenyData(), new Point(yta.Right - 60, yta.Bottom));
             await Task.Delay(500);
             using (var bild = menyn.Skiss(2, null)) bild.Save(Path.Combine(mapp, "menyn.png"), ImageFormat.Png);
@@ -671,17 +675,19 @@ namespace Anteckna
             await Task.Delay(2500);
             foreach (var sida in new[] { "allmant", "mikrofon", "om" })
             {
-                installningar!.Skicka(new { typ = "sida", sida });
+                if (installningar is not { } fonster) break;
+                fonster.Skicka(new { typ = "sida", sida });
                 await Task.Delay(900);
-                await Bild(installningar!, "installningar-" + sida, mapp);
+                await Bild(fonster, "installningar-" + sida, mapp);
             }
             Avsluta();
         }
 
         static async Task Bild(Webbfonster f, string namn, string? mapp = null)
         {
-            try { await f.Bild(Path.Combine(mapp ?? Environment.GetEnvironmentVariable("ANTECKNA_BILD")!, namn + ".png")); }
-            catch (Exception e) { Logg.Skriv("Bild: " + e.Message); }
+            if ((mapp ?? Environment.GetEnvironmentVariable("ANTECKNA_BILD")) is not { Length: > 0 } dit) return;
+            try { await f.Bild(Path.Combine(dit, namn + ".png")); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or COMException or InvalidOperationException) { Logg.Skriv("Bild: " + e.Message); }
         }
 
         void Avsluta()
@@ -697,7 +703,29 @@ namespace Anteckna
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { ikon.Dispose(); motorn.Dispose(); kMik?.Dispose(); kLjud?.Dispose(); }
+            if (disposing && !stangd)
+            {
+                stangd = true;
+                cts.Cancel();
+                takt?.Dispose();
+                vakt.Dispose();
+                mikprov?.Dispose();
+                tangent.Dispose();
+                mik?.Dispose();
+                ljud?.Dispose();
+                kMik?.Dispose();
+                kLjud?.Dispose();
+                fonstret?.Dispose();
+                installningar?.Dispose();
+                panelen?.Dispose();
+                menyn.Dispose();
+                notis.Dispose();
+                ui.Dispose();
+                ikon.Dispose();
+                motorn.Dispose();
+                kollaNu.Dispose();
+                cts.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
@@ -730,7 +758,7 @@ namespace Anteckna
                 };
                 kalla.StartRecording();
             }
-            catch (Exception e) { Logg.Skriv("Mikrofonprovet: " + e.Message); }
+            catch (Exception e) when (Undantag.GarAttHantera(e)) { Logg.Skriv("Mikrofonprovet: " + e.Message); }
             skickare = new System.Threading.Timer(_ =>
             {
                 // Nivån i dB, -60 till 0, som 0–1 (ett vanligt tal hamnar ungefär mitt i)

@@ -40,15 +40,15 @@ namespace Anteckna
         {
             try
             {
-                miljo ??= await CoreWebView2Environment.CreateAsync(null, Path.Combine(Data.Mapp, "WebView2"));
-                await webb.EnsureCoreWebView2Async(miljo);
+                var m = miljo ??= await CoreWebView2Environment.CreateAsync(null, Path.Combine(Data.Mapp, "WebView2"));
+                await webb.EnsureCoreWebView2Async(m);
                 var c = webb.CoreWebView2;
                 c.Settings.AreDefaultContextMenusEnabled = false;
                 c.Settings.IsZoomControlEnabled = false;
                 c.Settings.IsStatusBarEnabled = false;
                 c.Settings.AreDevToolsEnabled = Environment.GetEnvironmentVariable("ANTECKNA_DEVTOOLS") == "1";
                 c.AddWebResourceRequestedFilter("https://anteckna.lokal/*", CoreWebView2WebResourceContext.All);
-                c.WebResourceRequested += (_, e) => e.Response = Svar(miljo!, e.Request.Uri);
+                c.WebResourceRequested += (_, e) => e.Response = Svar(m, e.Request.Uri);
                 c.WebMessageReceived += (_, e) =>
                 {
                     using var d = JsonDocument.Parse(e.WebMessageAsJson);
@@ -72,7 +72,7 @@ namespace Anteckna
                 };
                 c.Navigate("https://anteckna.lokal/" + sida);
             }
-            catch (Exception e)
+            catch (Exception e) when (Undantag.GarAttHantera(e))
             {
                 Logg.Skriv("WebView2: " + e.Message);
                 Controls.Add(new Label { Text = "Anteckna behöver Microsoft Edge WebView2, som finns i Windows 10 och 11.", Dock = DockStyle.Fill, ForeColor = Color.White });
@@ -81,20 +81,26 @@ namespace Anteckna
 
         protected virtual void Laddad() { }
 
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) webb.Dispose();
+            base.Dispose(disposing);
+        }
+
         /// <summary>En fil ur webb\ inbakad i programmet, eller 404.</summary>
         static CoreWebView2WebResourceResponse Svar(CoreWebView2Environment m, string uri)
         {
             string sokvag = Uri.TryCreate(uri, UriKind.Absolute, out var u) ? Uri.UnescapeDataString(u.AbsolutePath).TrimStart('/') : "";
-            var s = sokvag.Contains("..") ? null : Resurser.Oppna("webb/" + sokvag);
+            var s = sokvag.Contains("..", StringComparison.Ordinal) ? null : Resurser.Oppna("webb/" + sokvag);
             if (s == null) return m.CreateWebResourceResponse(null, 404, "Finns inte", "");
-            string typ = Path.GetExtension(sokvag).ToLowerInvariant() switch
+            string typ = Path.GetExtension(sokvag).ToUpperInvariant() switch
             {
-                ".html" => "text/html; charset=utf-8",
-                ".css" => "text/css; charset=utf-8",
-                ".js" => "text/javascript; charset=utf-8",
-                ".png" => "image/png",
-                ".svg" => "image/svg+xml",
-                ".ttf" => "font/ttf",
+                ".HTML" => "text/html; charset=utf-8",
+                ".CSS" => "text/css; charset=utf-8",
+                ".JS" => "text/javascript; charset=utf-8",
+                ".PNG" => "image/png",
+                ".SVG" => "image/svg+xml",
+                ".TTF" => "font/ttf",
                 _ => "application/octet-stream",
             };
             return m.CreateWebResourceResponse(s, 200, "OK", "Content-Type: " + typ + "\r\nCache-Control: no-store");
@@ -104,7 +110,7 @@ namespace Anteckna
         public async Task Bild(string fil)
         {
             if (webb.CoreWebView2 == null) return;
-            Directory.CreateDirectory(Path.GetDirectoryName(fil)!);
+            if (Path.GetDirectoryName(fil) is { Length: > 0 } mappen) Directory.CreateDirectory(mappen);
             using var ut = File.Create(fil);
             await webb.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ut);
         }
@@ -165,7 +171,8 @@ namespace Anteckna
 
         static Icon Las(string namn)
         {
-            using var s = typeof(Ikoner).Assembly.GetManifestResourceStream(namn)!;
+            using var s = typeof(Ikoner).Assembly.GetManifestResourceStream(namn)
+                ?? throw new InvalidOperationException("Ikonen " + namn + " saknas i programmet");
             return new Icon(s);
         }
     }

@@ -65,6 +65,9 @@ namespace Anteckna
         }
 
         /// <summary>Lägger fönstret överst. Windows kan säga nej (ett annat program har fokus och låser det), vilket loggas.</summary>
-        public static void TillForgrunden(IntPtr hwnd) => Windowsfel.Ok(SetForegroundWindow(hwnd), "Fönstret överst");
+        public static void TillForgrunden(IntPtr hwnd)
+        {
+            if (!SetForegroundWindow(hwnd)) Logg.Skriv("Windows lät inte fönstret komma överst: ett annat program har fokus");
+        }
     }
 }

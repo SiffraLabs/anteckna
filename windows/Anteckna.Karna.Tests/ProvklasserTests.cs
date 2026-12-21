@@ -14,7 +14,7 @@ namespace Anteckna.Prov
         [
             Skapa<InstallningarTests>(), Skapa<LoggTests>(), Skapa<MotorklientTests>(), Skapa<OrdlistaTests>(),
             Skapa<ProvklasserTests>(), Skapa<SamtalTests>(), Skapa<TalaruppdelningTests>(), Skapa<TaldelareTests>(),
-            Skapa<UppdateringTests>(),
+            Skapa<UndantagTests>(), Skapa<UppdateringTests>(),
         ];
 
         static Type Skapa<T>() where T : new()

@@ -19,7 +19,7 @@ namespace Anteckna
         private const float B = 290, HFraga = 112, HKlar = 62, Marg = 30, Glid = 14, RadH = 18;
 
         /// <summary>Vad kortet säger: frågan om att uppdatera, eller ett besked utan knappar.</summary>
-        public enum Lage { Fraga, Klar, Soker, Senaste, Fel }
+        internal enum Lage { Fraga, Klar, Soker, Senaste, Fel }
 
         private Lage _lage = Lage.Fraga;
         private bool Besked => _lage != Lage.Fraga;   // ingen knapp, stängs av ett klick (och av sig självt utom Söker)
@@ -156,7 +156,7 @@ namespace Anteckna
         {
             if (_in.Mal == 0 && !_in.Ror) { Hide(); return; }
             using var bild = RitaBild(_skala, out _hamta, out _senare);
-            var yta = (_skarm ?? Screen.PrimaryScreen!).WorkingArea;
+            var yta = (_skarm ?? Screen.PrimaryScreen)?.WorkingArea ?? SystemInformation.WorkingArea;
             int x = yta.Right - (int)Math.Round((12 + B + Marg) * _skala);
             int y = yta.Bottom - (int)Math.Round((12 + H + Marg - 8) * _skala);
             Visa(bild, new Point(x, y), (byte)Math.Round(255 * Math.Clamp(_in.Nu, 0, 1)));
@@ -173,7 +173,19 @@ namespace Anteckna
                     new RectangleF(Marg * s, (Marg + 10) * s, B * s, H * s), 10 * s, 28 * s, Color.FromArgb(51, 0x06, 0x1a, 0x46));
                 _skuggor[(s, H)] = sk;
             }
-            var bmp = new Bitmap(sk.Width, sk.Height + (int)Math.Ceiling(Glid * s), PixelFormat.Format32bppArgb);
+            Bitmap? ny = new Bitmap(sk.Width, sk.Height + (int)Math.Ceiling(Glid * s), PixelFormat.Format32bppArgb);
+            try
+            {
+                Rita(ny, sk, s, glid, H, out hamta, out senare);
+                var bmp = ny;
+                ny = null;
+                return bmp;
+            }
+            finally { ny?.Dispose(); }
+        }
+
+        private void Rita(Bitmap bmp, Bitmap sk, float s, float glid, float H, out RectangleF hamta, out RectangleF senare)
+        {
             using var g = Utseende.Rityta(bmp);
             g.DrawImageUnscaled(sk, 0, (int)Math.Round(glid * s));
             g.ScaleTransform(s, s);
@@ -198,7 +210,7 @@ namespace Anteckna
                 Utseende.Text(g, rubrik, f135, Utseende.Marin, 14, 26);
                 Utseende.Text(g, rad, f125, Utseende.Dampad, 14, 45);
                 hamta = senare = RectangleF.Empty;
-                return bmp;
+                return;
             }
             // Rubriken och vad den nya versionen gör (releasens text); knapparna under
             Utseende.Text(g, $"Anteckna {_version} finns", f135, Utseende.Marin, 14, 26);
@@ -215,7 +227,7 @@ namespace Anteckna
                 using (var v = Utseende.Rundad(new RectangleF(14, 66 + ny, Math.Max(4, (B - 28) * (float)fr), 4), 2))
                 using (var pe = new SolidBrush(Utseende.Marin)) g.FillPath(pe, v);
                 hamta = senare = RectangleF.Empty;
-                return bmp;
+                return;
             }
             float hb = Utseende.Bredd(g, "Uppdatera", f13) + 28, sb = Utseende.Bredd(g, "Senare", f13) + 28;
             var rh = new RectangleF(14, 64 + ny, hb, 32);
@@ -233,7 +245,16 @@ namespace Anteckna
             Utseende.Text(g, "Senare", f13, Utseende.Marin, rs.X + 14, rs.Y + 20.6f);
             hamta = Px(rh);
             senare = Px(rs);
-            return bmp;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _takt.Dispose();
+                _klarTimer.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

@@ -12,7 +12,8 @@ namespace Anteckna
         public static string Text()
         {
             int kod = Marshal.GetLastPInvokeError();
-            return $"{new Win32Exception(kod).Message} ({kod.ToString(CultureInfo.InvariantCulture)})";
+            return kod == 0 ? "Windows sa nej utan att ange något fel"
+                : $"{new Win32Exception(kod).Message} ({kod.ToString(CultureInfo.InvariantCulture)})";
         }
 
         /// <summary>Loggar när anropet inte lyckades (ett HRESULT under noll).</summary>

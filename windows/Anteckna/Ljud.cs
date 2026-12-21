@@ -86,7 +86,7 @@ namespace Anteckna
                 // Datorns ljud ger inga paket när inget spelas: fyll med tystnad så att tiderna stämmer.
                 fyll = new System.Threading.Timer(_ => FyllTyst(), null, 200, 100);
             }
-            catch (Exception e)
+            catch (Exception e) when (Undantag.GarAttHantera(e))
             {
                 Fel = e.Message;
                 Logg.Skriv($"{namn} gick inte att öppna: {e.Message}");
@@ -135,9 +135,10 @@ namespace Anteckna
                 }
                 mono[i] = sum / inKanaler;
             }
+            if (rs is not { } omsamplare) return;
             lock (las)
             {
-                int behov = rs!.ResamplePrepare(ramar, 1, out float[] inb, out int inOff);
+                int behov = omsamplare.ResamplePrepare(ramar, 1, out float[] inb, out int inOff);
                 Array.Copy(mono, 0, inb, inOff, Math.Min(ramar, behov));
                 var ut = new float[ramar * Hz / inHz + 32];
                 int fick = rs.ResampleOut(ut, 0, ramar, ut.Length, 1);
@@ -211,7 +212,7 @@ namespace Anteckna
                 using var en = new MMDeviceEnumerator();
                 foreach (var d in en.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active)) l.Add((d.ID, d.FriendlyName));
             }
-            catch (Exception e) { Logg.Skriv("Mikrofonerna: " + e.Message); }
+            catch (COMException e) { Logg.Skriv("Mikrofonerna: " + e.Message); }
             return l;
         }
 
@@ -219,7 +220,7 @@ namespace Anteckna
         public static string? Sjalv()
         {
             try { using var en = new MMDeviceEnumerator(); return Valj(en, "").FriendlyName; }
-            catch (Exception) { return null; }
+            catch (COMException e) { Logg.Skriv("Mikrofonen som väljs själv: " + e.Message); return null; }
         }
 
         public static MMDevice Valj(MMDeviceEnumerator en, string id)

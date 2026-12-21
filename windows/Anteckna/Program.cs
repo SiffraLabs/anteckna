@@ -38,7 +38,8 @@ namespace Anteckna
             string? bilder = b >= 0 && args.Length > b + 1 ? args[b + 1] : null;
             Application.ThreadException += (_, e) => Logg.Skriv("Fel: " + e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Logg.Skriv("Fel: " + e.ExceptionObject);
-            Application.Run(new Varden(prov, visa, uppdaterad, bilder));
+            using var varden = new Varden(prov, visa, uppdaterad, bilder);
+            Application.Run(varden);
         }
     }
 }

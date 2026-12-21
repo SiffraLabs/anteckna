@@ -23,7 +23,7 @@ namespace Anteckna
             TopMost = true;
             StartPosition = FormStartPosition.Manual;
             Text = "Anteckna";
-            var yta = Screen.PrimaryScreen!.WorkingArea;
+            var yta = (Screen.PrimaryScreen?.WorkingArea ?? SystemInformation.WorkingArea);
             float k = DeviceDpi / 96f;
             int b = (int)(320 * k), h = Math.Min((int)(600 * k), yta.Height - (int)(48 * k));
             Bounds = new Rectangle(yta.Right - b - (int)(16 * k), yta.Top + (yta.Height - h) / 2, b, h);
@@ -88,7 +88,7 @@ namespace Anteckna
         {
             Text = "Anteckna";
             float k = DeviceDpi / 96f;
-            var yta = Screen.PrimaryScreen!.WorkingArea;
+            var yta = (Screen.PrimaryScreen?.WorkingArea ?? SystemInformation.WorkingArea);
             Size = new Size(Math.Min((int)(1240 * k), yta.Width - 40), Math.Min((int)(860 * k), yta.Height - 40));
             // Bilderna till provet och README:n: en bestämd bredd på sidan, i punkter som på skärmen (ANTECKNA_BREDD).
             if (int.TryParse(Environment.GetEnvironmentVariable("ANTECKNA_BREDD"), out int bredd))
