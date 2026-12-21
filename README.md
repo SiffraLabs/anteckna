@@ -105,10 +105,15 @@ andra heter Andra, Andra 2 och så vidare tills du ger dem namn.
 
 ```powershell
 dotnet publish windows\Anteckna\Anteckna.csproj -c Release -r win-x64 -o dist   # .NET SDK i versionen i global.json
+dotnet test --project windows\Anteckna.Karna.Tests
 ```
 
-Bygget blir en enda fil, `dist\Anteckna.exe`. Paketen är låsta i `windows/Anteckna/packages.lock.json` och måste vara
+Bygget blir en enda fil, `dist\Anteckna.exe`. Paketen är låsta i `packages.lock.json` i varje projekt och måste vara
 signerade enligt `nuget.config`, och GitHubs byggmoduler är låsta på en commit.
+
+Logiken som inte rör fönster, ljud eller Windows (samtalen, ordlistan, inställningarna, uppdateringen, talmotorns
+anslutning, rösterna och talaruppdelningen) ligger i `windows/Anteckna.Karna`, och proven för den i
+`windows/Anteckna.Karna.Tests` går att köra på Windows, Linux och macOS.
 
 Provläget spelar två WAV-filer i realtid i stället för mikrofonen och datorns ljud, i en egen datamapp, och sparar bilder
 av panelen och fönstret:

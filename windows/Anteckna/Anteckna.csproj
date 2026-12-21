@@ -10,7 +10,7 @@
     <Product>Anteckna</Product>
     <Company>SiffraLabs</Company>
     <Description>Lokal mötesantecknare på svenska för Windows. Allt stannar i datorn.</Description>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
     <ApplicationIcon>Resurser\anteckna.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
